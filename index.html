@@ -273,6 +273,8 @@ table.bd tr.meta td { padding-top: 4px; font-size: 12px; }
 .bld table.bd td:first-child { white-space: normal; }
 .bld th { text-align: left; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; padding: 0 0 3px; border-bottom: 1px solid var(--line); }
 .pull { border: 1px solid var(--gold-200); background: var(--gold-50); border-radius: var(--r-sm); padding: 10px 12px; display: grid; gap: 4px; }
+.pull.stock { border-style: dashed; background: var(--soft); border-color: var(--line-2); }
+.pull.stock .btn { justify-self: start; margin-top: 4px; }
 .pull-main { font-size: 17px; color: var(--ink); }
 .pull-main b { font-weight: 850; }
 .pull-sub { font-size: 12.5px; color: var(--ink-2); }
@@ -314,6 +316,7 @@ details.alts[open] summary::before { transform: rotate(90deg); }
 .lay-svg .cell.ct { fill: var(--blue-50); stroke: var(--blue); }
 .lay-svg .hl { stroke: var(--faint); stroke-width: .16; }
 .lay-svg .dl { stroke: var(--muted); stroke-width: .12; }
+.lay-svg .qd { stroke: var(--gold-d); stroke-width: .3; stroke-dasharray: 1 .6; }
 .lay-svg .dt { fill: var(--ink-2); font-family: var(--font); font-weight: 600; }
 .lay-svg .pt { fill: var(--gold-ink); font-family: var(--font); font-weight: 700; }
 .lay-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-2); }
@@ -461,8 +464,7 @@ var BC = (function () {
     pullTrim: 1,            // pull length = n × piece + 1
     minPull: 7,             // shortest pull
     maxPull: 30,            // longest pull
-    viscoreMax: 21,         // longest viscored pull (widest stock Viscore roll)
-    viscoreHalf: true,      // 13.5" Viscore roll is stocked too
+    viscoreSizes: '6, 7, 8, 9, 10, 11, 12, 13, 13.5, 14, 15, 16, 17, 18, 19, 20, 21',   // stocked Viscore lengths; a viscored pull is always one of these
     roundStep: 1,           // round pull lengths UP to this (in); 0 = exact
     wrap: 1.0,              // cover wrap
     paddedWrap: 1.5,        // cover wrap on padded boards
@@ -485,11 +487,19 @@ var BC = (function () {
     slideStrip: 3,          // slide-in pocket bottom strip
     linerInset: 0.25,       // liner = board − 0.25
     linerOverlap: 1.25,     // ¾ liner reaches 1.25" past the center gap
-    cornerPullLen: 21,
-    cornerYieldViscore: 168,
-    cornerYieldMachine: 136,
-    cornerHalfLen: 14,
-    cornerHalfYield: 84,
+    cornerPullLen: 21,      // corner pulls are always this long
+    cornerSheetsPerPull: 4, // and are quartered: 53" usable / 4 = 13.25" x 21" sheets
+    cornerPerSheetViscore: 43, // corners from one 13.25" x 21" sheet when viscored
+    cornerPerSheetPlain: 34,   // corners from one 13.25" x 21" sheet when not viscored
+    oversize: 0.25,         // first cuts of Lexide and DT run this much oversized overall (added to the width and to the height), then are trimmed to size (per-job switch: .125 or .25)
+    stockLexide: false,     // black Lexide interior panels are cut for each job (switch on if production ever stocks them)
+    lexideName: 'Lexide - Black',
+    lexideSheetW: 36,       // black Lexide is bought sheeted, not on a roll
+    lexideSheetL: 26.5,
+    lexideSheetTrim: 0,     // inches lost from the sheet's width and length before layout
+    stockCorners: true,     // regular black corners are made ahead by production
+    cornerName: 'Regular Black',
+    stockDT: false,         // double thick board is cut for each job (switch on if production ever stocks it)
     reviewQty: 250,         // books at/above this get a Bindery Manager look
     defaultOvers: 5
   };
@@ -497,12 +507,11 @@ var BC = (function () {
   var SETTING_GROUPS = [
     { title: 'Roll & pulls', items: [
       ['rollWidth', 'Default roll width', 'in', 'Used for every material unless you change it on that material\'s card.'],
-      ['edgeTrim', 'Roll edge trim', 'in', 'Usable width = roll − this. 54" roll − 1" = 53" usable.'],
+      ['edgeTrim', 'Roll edge trim (both sides)', 'in', '0.5" comes off each factory edge, so 1" in all. A 54" roll leaves 53" usable.'],
       ['pullTrim', 'Pull trim allowance', 'in', 'Pull length = pieces down × piece length + this.'],
       ['minPull', 'Shortest pull', 'in'],
       ['maxPull', 'Longest pull', 'in'],
-      ['viscoreMax', 'Longest viscored pull', 'in', 'Widest stock Viscore roll. Viscored pulls never go longer.'],
-      ['viscoreHalf', 'Allow 13.5" viscored pulls', 'bool', '13.5" Viscore is stocked, so a 13.2" viscored pull can be 13.5" instead of 14".'],
+      ['viscoreSizes', 'Viscore sizes', 'text', 'Stocked Viscore lengths in inches, separated by commas. A viscored pull rounds up to the next size in this list, so the largest one is the longest viscored pull.'],
       ['roundStep', 'Round pull lengths up to', 'in', '1 = whole inch (what Platinum prints). 0.5 = half inch. 0 = exact.'],
       ['suggestSplits', 'Suggest split pulls', 'bool', 'Shows "x @ long + 1 @ short" when it saves material. Figurer decides.'],
       ['splitMinSave', 'Only suggest splits saving at least', 'in'],
@@ -533,11 +542,21 @@ var BC = (function () {
       ['linerOverlap', '¾ liner reach past gap', 'in']
     ]},
     { title: 'Corners', items: [
-      ['cornerPullLen', 'Corner pull length', 'in'],
-      ['cornerYieldViscore', 'Corners per pull (viscored)', 'pcs'],
-      ['cornerYieldMachine', 'Corners per pull (machine, unviscored)', 'pcs'],
-      ['cornerHalfLen', 'Short corner pull', 'in'],
-      ['cornerHalfYield', 'Corners per short pull', 'pcs']
+      ['cornerPullLen', 'Corner pull length', 'in', 'Corner pulls are always this long.'],
+      ['cornerSheetsPerPull', 'Sheets a corner pull is cut into', 'pcs', '4 sheets: a 53" usable roll gives 13.25" x 21" sheets.'],
+      ['cornerPerSheetViscore', 'Corners per sheet, viscored', 'pcs', 'From one 13.25" x 21" sheet (a quarter of a pull).'],
+      ['cornerPerSheetPlain', 'Corners per sheet, not viscored', 'pcs', 'From one 13.25" x 21" sheet (a quarter of a pull).']
+    ]},
+    { title: 'Prepared stock and sheets', items: [
+      ['oversize', 'First-cut oversize (overall)', 'in', 'Lexide and DT first cuts are this much larger overall: it is added to the width and to the height once, not to each side. A second stack is then trimmed to the true size. Each job can switch between .125" and .25".'],
+      ['stockLexide', 'Black Lexide interior panels come from stock', 'bool', 'Off: Lexide is cut for every job. If production ever makes it ahead, turn this on and the pull sheet lists it without a pull (a figurer can still switch one to "pull for this job").'],
+      ['lexideName', 'Black Lexide material name', 'text', 'Matches the material name on the job, ignoring capitals and dashes. This Lexide is bought sheeted.'],
+      ['lexideSheetW', 'Lexide sheet width', 'in'],
+      ['lexideSheetL', 'Lexide sheet length', 'in'],
+      ['lexideSheetTrim', 'Lexide sheet trim', 'in', 'Taken off the sheet width and length before panels are laid out. 0 = the full sheet is usable (the oversized first cuts handle the factory edge).'],
+      ['stockCorners', 'Regular black corners come from stock', 'bool', 'Production makes these in mass. Standard size corners only. Large or small corners, or any other material, are pulled for the job.'],
+      ['cornerName', 'Regular black material name', 'text'],
+      ['stockDT', 'Double thick (DT) board comes from stock', 'bool', 'Off: DT is cut for every job. If turned on, Boards & DT shows each DT line as "from stock" and a figurer can switch a line to "cut for this job".']
     ]}
   ];
 
@@ -594,7 +613,7 @@ var BC = (function () {
     return {
       type: 'panel', build: 'wrapped', w: '', l: '', removeDt: false,
       material: '', pattern: false, viscore: false, carriers: '',
-      cornerMaterial: '', cornerPattern: false, cornerStyle: 'viscore', cornerSize: 'Standard',
+      cornerMaterial: '', cornerPattern: false, cornerViscore: true, cornerYield: '', cornerSize: 'Standard',
       tabSize: '', tabOrient: 'horizontal', tabMaterial: '', tabPattern: false,
       pocketH: '', pocketMaterial: '', pocketPattern: false, cc: false,
       slideOpen: 'side'
@@ -617,6 +636,7 @@ var BC = (function () {
         width: '', inset: '', useFalloff: true
       },
       int: { enabled: true, uniform: true, cards: { all: newCard() } },
+      oversize: '',   // '' = use the Settings default; otherwise 0.125 or 0.25
       rolls: {}, overrides: {}
     };
   }
@@ -660,6 +680,13 @@ var BC = (function () {
     return true;
   }
 
+  // first-cut oversize (overall, added once to the width and once to the height) for Lexide and DT: the job's own choice, else the Settings default
+  function oversizeFor(fig, S) {
+    var raw = fig && fig.oversize, a = raw === '' || raw === undefined || raw === null ? NaN : parseFloat(raw);
+    if (!(a >= 0)) a = parseFloat(S && S.oversize);
+    return a >= 0 ? a : 0;
+  }
+
   /* ---------- effective job values ---------- */
   function effective(fig, S) {
     var e = fig.ext, sp = fig.spine;
@@ -684,17 +711,33 @@ var BC = (function () {
   }
 
   /* ---------- pull optimizer ---------- */
+  // Stocked Viscore lengths from Settings, smallest first
+  function viscoreSizes(S) {
+    var seen = {}, out = [];
+    String((S && S.viscoreSizes) || DEFAULT_SETTINGS.viscoreSizes).split(/[\s,;]+/).forEach(function (t) {
+      var n = parseFloat(t);
+      if (n > 0 && !seen[n]) { seen[n] = 1; out.push(n); }
+    });
+    if (!out.length) return viscoreSizes({ viscoreSizes: DEFAULT_SETTINGS.viscoreSizes });
+    return out.sort(function (a, b) { return a - b; });
+  }
+  function viscoreMax(S) { var l = viscoreSizes(S); return l[l.length - 1]; }
   function roundPull(raw, S, viscore) {
+    if (viscore) {
+      // viscored pulls come only in the stocked sizes: the next size up from what the piece needs
+      var list = viscoreSizes(S);
+      for (var i = 0; i < list.length; i++) if (list[i] >= raw - 1e-7) return r3(list[i]);
+      return r3(Math.ceil(raw - 1e-7));   // longer than the largest size, so the caller rejects it
+    }
     var step = +S.roundStep || 0;
     var v = step > 0 ? Math.ceil(raw / step - 1e-7) * step : raw;
-    if (viscore && S.viscoreHalf && raw <= 13.5 + 1e-7 && 13.5 < v - 1e-7) v = 13.5;
     return r3(v);
   }
 
   // Every (orientation, n) pull that fits the rules, with its pull count x
   function enumeratePulls(piece, Q, o) {
     var S = o.S, out = [];
-    var maxL = o.viscore ? Math.min(S.maxPull, S.viscoreMax) : S.maxPull;
+    var maxL = o.viscore ? Math.min(S.maxPull, viscoreMax(S)) : S.maxPull;
     var orients = [['standard', piece.w, piece.l]];
     if (!o.pattern && Math.abs(piece.w - piece.l) > 1e-6) orients.push(['rotated', piece.l, piece.w]);
     for (var i = 0; i < orients.length; i++) {
@@ -706,7 +749,7 @@ var BC = (function () {
         var raw = n * along + S.pullTrim;
         var len = roundPull(raw, S, o.viscore);
         if (len > maxL + 1e-7) break;
-        if (len < S.minPull - 1e-7) continue;
+        if (!o.viscore && len < S.minPull - 1e-7) continue;   // the shortest viscored pull is the smallest Viscore size
         var per = n * Po, x = Math.max(1, Math.ceil(Q / per - 1e-9));
         out.push({ orient: orient, across: r3(across), along: r3(along), Po: Po, n: n, per: per, x: x, len: len, raw: r3(raw),
           total: r3(x * len), pieces: x * per, over: x * per - Q, falloff: r3(o.usable - Po * across) });
@@ -784,12 +827,15 @@ var BC = (function () {
     return res;
   }
   function planTotal(p) {
-    if (!p || p.error || !p.chosen) return 0;
+    if (!p || p.error || !p.chosen || p.sheeted || p.stock) return 0;
     return p.useSplit && p.split ? p.split.total : p.chosen.total;
   }
   function planPulls(p) {
-    if (!p || p.error || !p.chosen) return 0;
+    if (!p || p.error || !p.chosen || p.sheeted || p.stock) return 0;
     return p.useSplit && p.split ? p.split.x : p.chosen.x;
+  }
+  function planSheetCount(p) {
+    return p && !p.error && p.chosen && p.sheeted ? p.chosen.x : 0;
   }
   function planPieces(p) {
     if (!p || p.error || !p.chosen) return 0;
@@ -830,20 +876,53 @@ var BC = (function () {
       falloff: { perPull: pick.per, from: pick.from, balance: pick.bal, pullsUsed: used, saves: r3(baseline - pick.total), baseline: baseline, cw: center.w, cl: center.l, x: pick.c.x } };
   }
 
-  /* ---------- corners (fixed die pull) ---------- */
-  function planCorners(qty, viscored, S, useHalf) {
-    var per = viscored ? S.cornerYieldViscore : S.cornerYieldMachine;
-    var x = Math.ceil(qty / per - 1e-9);
-    var res = { mode: 'corners', per: per, x: x, len: S.cornerPullLen, total: r3(x * S.cornerPullLen), pieces: x * per, split: null, useSplit: false };
-    if (viscored) {
-      var full = Math.floor(qty / per), R = qty - full * per;
-      if (R > 0 && R <= S.cornerHalfYield) {
-        var t = r3(full * S.cornerPullLen + S.cornerHalfLen);
-        if (S.suggestSplits && t <= res.total - Math.max(0.5, S.splitMinSave || 0) + 1e-7) res.split = { main: { x: full, len: S.cornerPullLen, per: per }, rem: { x: 1, len: S.cornerHalfLen, per: S.cornerHalfYield }, total: t, pieces: full * per + S.cornerHalfYield, x: full + 1, saves: r3(res.total - t) };
-      }
+  /* ---------- prepared stock and sheeted material ---------- */
+  function nameKey(n) { return String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function isNamed(mat, name) { var a = nameKey(mat); return !!a && a === nameKey(name); }
+
+  // Sheeted material (black Lexide): whole sheets, no roll. Pieces are laid out in a grid on the usable sheet.
+  function planSheets(piece, Q, o, ov) {
+    var S = o.S, SW = S.lexideSheetW - S.lexideSheetTrim, SL = S.lexideSheetL - S.lexideSheetTrim;
+    var res = { cands: [], chosen: null, best: null, split: null, useSplit: false, error: null, overridden: false, sheeted: true,
+      sheet: { w: S.lexideSheetW, l: S.lexideSheetL, uw: r3(SW), ul: r3(SL) } };
+    if (!(Q > 0)) { res.error = 'No quantity.'; return res; }
+    // the first cut runs oversized overall (A added to the width and A to the height); a second stack is then trimmed to the true size
+    var A = o.oversize > 0 ? o.oversize : 0, grow = A;
+    res.oversize = A;
+    var orients = [['standard', piece.w, piece.l]];
+    if (!o.pattern && Math.abs(piece.w - piece.l) > 1e-6) orients.push(['rotated', piece.l, piece.w]);
+    orients.forEach(function (od) {
+      var fa = od[1], fl = od[2], across = fa + grow, along = fl + grow;
+      if (!(fa > 0 && fl > 0)) return;
+      var Po = Math.floor(SW / across + 1e-7), n = Math.floor(SL / along + 1e-7);
+      if (Po < 1 || n < 1) return;
+      var per = Po * n, x = Math.max(1, Math.ceil(Q / per - 1e-9));
+      res.cands.push({ orient: od[0], across: r3(across), along: r3(along), finalAcross: r3(fa), finalAlong: r3(fl), allow: A, Po: Po, n: n, per: per, x: x, len: S.lexideSheetL, total: 0,
+        pieces: x * per, over: x * per - Q, falloff: r3(SW - Po * across), sheets: x });
+    });
+    if (!res.cands.length) {
+      res.error = 'Piece (' + fmt(piece.w) + '" × ' + fmt(piece.l) + '"' + (grow > 0 ? ', ' + fmt(piece.w + grow) + '" × ' + fmt(piece.l + grow) + '" with the oversized first cut' : '') + ') does not fit on the ' + fmt(S.lexideSheetW) + '" × ' + fmt(S.lexideSheetL) + '" Lexide sheet' + (o.pattern ? ' in the pattern direction' : '') + '.';
+      return res;
     }
-    res.useSplit = !!(res.split && useHalf);
+    res.cands.sort(function (a, b) { return (a.x - b.x) || ((a.orient === 'standard' ? 0 : 1) - (b.orient === 'standard' ? 0 : 1)) || (a.over - b.over); });
+    res.best = res.cands[0]; res.chosen = res.cands[0];
+    if (ov && ov.orient) res.cands.forEach(function (c) { if (c.orient === ov.orient) { res.chosen = c; res.overridden = c !== res.best; } });
     return res;
+  }
+  // a piece that comes from prepared stock: nothing is pulled
+  function stockPlan() {
+    return { stock: true, cands: [], chosen: null, best: null, split: null, useSplit: false, error: null, overridden: false };
+  }
+
+  /* ---------- corners: always a 21" pull, quartered into 13.25" x 21" sheets ---------- */
+  // o: {S, viscore, roll, perSheet (custom yield per sheet, or 0)}. Viscored sheets give more corners than plain ones.
+  function planCorners(qty, o) {
+    var S = o.S, n = Math.max(1, Math.round(S.cornerSheetsPerPull) || 4);
+    var per = o.perSheet > 0 ? o.perSheet : (o.viscore ? S.cornerPerSheetViscore : S.cornerPerSheetPlain);
+    var sheets = Math.max(1, Math.ceil(qty / per - 1e-9)), x = Math.ceil(sheets / n - 1e-9);
+    return { mode: 'corners', viscore: !!o.viscore, per: per, perPull: per * n, n: n, sheets: sheets, cut: x * n, x: x, len: S.cornerPullLen,
+      sw: r3(((o.roll || S.rollWidth) - S.edgeTrim) / n), total: r3(x * S.cornerPullLen), pieces: sheets * per, over: sheets * per - qty,
+      custom: o.perSheet > 0, split: null, useSplit: false, stock: false };
   }
 
   /* ---------- screwpost score layouts (from the diagrams) ---------- */
@@ -951,7 +1030,7 @@ var BC = (function () {
     var l = parseLen(card.l) > 0 ? parseLen(card.l) : autoL;
     var m = card.removeDt ? 0 : S.dtMargin;
     var lexide = card.build === 'lexide' && (type === 'panel' || type === 'corners' || type === 'tabs' || type === 'pocket');
-    var mainMat = (card.material || '').trim() || (lexide ? 'Lexide - Black' : ctx.coverMat);
+    var mainMat = (card.material || '').trim() || (lexide ? S.lexideName : ctx.coverMat);
     var secondary = function (name) { return (name || '').trim() || ctx.coverMat; };
     function piece(kind, title, mat, pw, pl, qty, rows, extra) {
       var p = { kind: kind, title: title, posLabel: posLabel, mat: mat, w: r3(pw), l: r3(pl), qty: qty, rows: rows || [], viscore: false, pattern: false };
@@ -985,9 +1064,12 @@ var BC = (function () {
         }
       }
       if (type === 'corners') {
-        var cq = 4 * IQ, viscored = card.cornerStyle !== 'machine';
+        var cq = 4 * IQ;
+        // older saved figures only had one "corner pull" choice: the corner machine meant not viscored
+        var cVisc = typeof card.cornerViscore === 'boolean' ? card.cornerViscore : card.cornerStyle !== 'machine';
         res.corners.push({ kind: 'corners', title: 'Corners', posLabel: posLabel, mat: secondary(card.cornerMaterial), qty: cq,
-          viscore: viscored, pattern: !!card.cornerPattern, size: card.cornerSize || 'Standard',
+          viscore: cVisc, pattern: !!card.cornerPattern, size: card.cornerSize || 'Standard',
+          perSheet: parseLen(card.cornerYield) > 0 ? parseLen(card.cornerYield) : 0,
           rows: [['Corners per panel', 4, null], ['Panels', IQ, null]] });
       }
       if (type === 'tabs') {
@@ -1057,7 +1139,7 @@ var BC = (function () {
   function compute(fig, Sin) {
     var S = {}; for (var k in DEFAULT_SETTINGS) S[k] = DEFAULT_SETTINGS[k];
     for (var k2 in (Sin || {})) if (Sin[k2] !== undefined && Sin[k2] !== null && Sin[k2] !== '') S[k2] = Sin[k2];
-    var R = { needs: [], warnings: [], notes: [], groups: [], boards: [], Q: 0, qty: 0, overs: 0, S: S };
+    var R = { needs: [], warnings: [], notes: [], groups: [], boards: [], Q: 0, qty: 0, overs: 0, S: S, oversize: oversizeFor(fig, S) };
     var e = fig.ext, sp = fig.spine;
     var qty = Math.max(0, intOf(fig.qty)), overs = Math.max(0, intOf(fig.overs)), Q = qty + overs;
     R.qty = qty; R.overs = overs; R.Q = Q;
@@ -1099,7 +1181,7 @@ var BC = (function () {
     if (sp.type === 'screwpost' && e.panelType === '2') {
       var key = (sp.spStyle === 'thick' ? 'thick' : 'thin') + '-' + (sp.spHidden ? 'hidden' : 'open');
       var spc = SCREWPOST[key];
-      var spMat = (sp.spMaterial || '').trim() || (sp.spStyle === 'thick' ? v.coverMat : 'Lexide - Black');
+      var spMat = (sp.spMaterial || '').trim() || (sp.spStyle === 'thick' ? v.coverMat : S.lexideName);
       all.push({ kind: 'screwpost', title: 'Screwpost — ' + spc.label, posLabel: '', mat: spMat, w: spc.w, l: r3(v.L + spc.addL), qty: Q,
         rows: [['Screwpost strip', spc.w, null], ['Board height', null, v.L]].concat(spc.addL ? [['Add', null, spc.addL]] : []),
         viscore: !!sp.spViscore, pattern: !!sp.spPattern, layout: spc.layout });
@@ -1113,7 +1195,8 @@ var BC = (function () {
       centerSpec.forEach(function (c) {
         all.push({ kind: 'center', title: 'Center', posLabel: '', mat: cMat, w: c.w, l: c.l, qty: c.perBook * Q,
           rows: [['Center width', c.w, null], ['Board height', null, v.L], ['Less', null, -v.centerInset]],
-          viscore: sp.sameMaterial ? !!v.coverViscore : !!sp.viscore, pattern: cPattern, perBook: c.perBook,
+          viscore: true, pattern: cPattern, perBook: c.perBook,   // every center is viscored, whatever the cover does
+
           note: c.wood ? 'Woodshop center: 2 × reveal + gap' : null });
       });
     }
@@ -1136,7 +1219,7 @@ var BC = (function () {
     var mergedCorners = [], cIndex = {};
     corners.forEach(function (c) {
       c.matKey = matKey(c.mat);
-      c.key = [c.matKey, 'corners', c.viscore ? 'V' : 'M'].join('|');
+      c.key = [c.matKey, 'corners', c.viscore ? 'V' : '-', nameKey(c.size), c.perSheet || ''].join('|');
       if (cIndex[c.key]) { cIndex[c.key].qty += c.qty; cIndex[c.key].posLabel += ', ' + c.posLabel; }
       else { cIndex[c.key] = c; mergedCorners.push(c); }
     });
@@ -1152,31 +1235,39 @@ var BC = (function () {
     var jointDone = false;
     if (S.useFalloff && sp.useFalloff && coverP.length === 1 && centerP.length === 1) {
       var cp0 = coverP[0], cn0 = centerP[0];
-      if (cp0.matKey === cn0.matKey && cp0.viscore === cn0.viscore) {
+      if (isNamed(cp0.mat, S.lexideName)) {
+        /* sheeted material has no roll falloff to cut centers from */
+      } else if (cp0.matKey === cn0.matKey) {
+        // centers are always viscored. When the cover is not, production viscores the falloff strip before trimming the centers out.
         var oc = opts(cp0), on = opts(cn0);
         var jp = planCoverWithCenters(cp0, cp0.qty, cn0, cn0.qty, oc, on, ov[cp0.key], ov[cn0.key]);
         cp0.plan = jp.cover; cp0.o = oc; cn0.plan = jp.center; cn0.o = on;
-        if (jp.falloff && jp.falloff.from > 0) { cp0.falloff = jp.falloff; cn0.fromFalloff = jp.falloff; }
+        if (jp.falloff && jp.falloff.from > 0) { jp.falloff.viscoreFirst = !cp0.viscore; cp0.falloff = jp.falloff; cn0.fromFalloff = jp.falloff; }
         jointDone = true;
-      } else if (cp0.matKey === cn0.matKey && cp0.viscore !== cn0.viscore) {
-        cn0.pendingFalloffNote = true;
       }
     }
     merged.forEach(function (p) {
+      // prepared stock: black Lexide interior panels. Sheeted: any black Lexide that is pulled for the job.
+      p.sheeted = isNamed(p.mat, S.lexideName);
+      p.stockDefault = !!(S.stockLexide && p.sheeted && p.kind === 'lexide');
+      p.jobKey = [p.matKey, p.kind, p.title].join('|');   // the stock/pull switch ignores size so it survives edits to the panel
+      p.stock = p.stockDefault && !(ov[p.jobKey] && ov[p.jobKey].job);
+      if (p.stock) { p.o = opts(p); p.plan = stockPlan(); }
+      else if (p.sheeted) { p.o = { S: S, usable: S.lexideSheetW - S.lexideSheetTrim, roll: S.lexideSheetW, pattern: !!patternMap[p.matKey], viscore: !!p.viscore, sheet: true, oversize: R.oversize }; p.plan = planSheets(p, p.qty, p.o, ov[p.key]); }
       if (!p.plan) { p.o = opts(p); p.plan = planPull(p, p.qty, p.o, ov[p.key]); }
-      if (p.pendingFalloffNote && coverP[0] && coverP[0].plan && coverP[0].plan.chosen) {
-        var cpl = coverP[0].plan.chosen, per = falloffCenters(cpl, p.w, p.l, coverP[0].o || opts(coverP[0]));
-        if (per > 0) p.falloffNote = 'The cover falloff could give ' + per + ' center' + (per > 1 ? 's' : '') + ' per pull, but ' + (coverP[0].viscore ? 'centers aren\'t viscored and cover pulls are' : 'cover pulls aren\'t viscored') + ', so centers pull on their own.';
-        delete p.pendingFalloffNote;
-      }
-      else if (!p.o) p.o = opts(p);
+      if (!p.o) p.o = opts(p);
       if (p.plan && p.plan.split && ov[p.key] && ov[p.key].split) p.plan.useSplit = true;
       if (p.plan && p.plan.error) R.warnings.push({ level: 'error', text: p.title + ' (' + p.mat + '): ' + p.plan.error });
-      if (p.plan && p.plan.chosen && p.plan.chosen.forced) R.warnings.push({ level: 'warn', text: p.title + ' (' + p.mat + ') is longer than the longest allowed pull (' + fmt(p.o.viscore ? Math.min(S.maxPull, S.viscoreMax) : S.maxPull) + '"). Pulled one piece down at ' + fmt(p.plan.chosen.len) + '".' });
+      if (p.plan && p.plan.chosen && p.plan.chosen.forced) R.warnings.push({ level: 'warn', text: p.title + ' (' + p.mat + ') is longer than the longest allowed pull (' + fmt(p.o.viscore ? Math.min(S.maxPull, viscoreMax(S)) : S.maxPull) + '"). Pulled one piece down at ' + fmt(p.plan.chosen.len) + '".' });
     });
     mergedCorners.forEach(function (c) {
-      c.plan = planCorners(c.qty, c.viscore, S, ov[c.key] && ov[c.key].split);
-      c.o = { pattern: !!patternMap[c.matKey], viscore: c.viscore };
+      var roll = numOr((fig.rolls || {})[c.matKey], v.roll);
+      c.stockDefault = !!(S.stockCorners && isNamed(c.mat, S.cornerName) && nameKey(c.size) === 'standard' && !(c.perSheet > 0));
+      c.jobKey = [c.matKey, 'corners'].join('|');   // ignores viscore so changing it keeps the stock-or-pull choice
+      c.stock = c.stockDefault && !(ov[c.jobKey] && ov[c.jobKey].job);
+      c.plan = planCorners(c.qty, { S: S, viscore: c.viscore, roll: roll, perSheet: c.perSheet });
+      c.plan.stock = c.stock;
+      c.o = { pattern: !!patternMap[c.matKey], viscore: c.viscore, roll: roll, usable: roll - S.edgeTrim };
     });
 
     // Group by material: cover material first (our SOP)
@@ -1195,9 +1286,14 @@ var BC = (function () {
       g.items.sort(function (a, b) { return rank(a.kind) - rank(b.kind); });
       g.pattern = !!patternMap[g.key];
       var first = g.items[0] || null;
-      g.roll = first ? first.o.roll : numOr((fig.rolls || {})[g.key], v.roll);
-      g.items.forEach(function (p) { g.inches += planTotal(p.plan); g.pulls += planPulls(p.plan); });
-      g.corners.forEach(function (c) { g.inches += c.plan.useSplit ? c.plan.split.total : c.plan.total; g.pulls += c.plan.useSplit ? c.plan.split.x : c.plan.x; });
+      g.sheeted = isNamed(g.name, S.lexideName);
+      if (g.sheeted) { g.roll = S.lexideSheetW; g.usable = S.lexideSheetW - S.lexideSheetTrim; g.sheet = { w: S.lexideSheetW, l: S.lexideSheetL, uw: g.usable, ul: S.lexideSheetL - S.lexideSheetTrim }; }
+      else { g.roll = first ? first.o.roll : numOr((fig.rolls || {})[g.key], v.roll); g.usable = g.roll - S.edgeTrim; }
+      g.sheets = 0; g.pulls = 0; g.inches = 0;
+      g.items.forEach(function (p) { g.inches += planTotal(p.plan); g.pulls += planPulls(p.plan); g.sheets += planSheetCount(p.plan); });
+      g.corners.forEach(function (c) { if (!c.stock) { g.inches += c.plan.total; g.pulls += c.plan.x; } });
+      // nothing here is pulled for the job: every item is prepared stock
+      g.allStock = g.items.every(function (p) { return p.stock; }) && g.corners.every(function (c) { return c.stock; });
       g.inches = r3(g.inches); g.yards = yards(g.inches); g.meters = meters(g.inches);
       g.vendor = vendorNote(g.name);
     });
@@ -1209,7 +1305,15 @@ var BC = (function () {
     R.boards.forEach(function (b) {
       var k = b.mat + '|' + fmt(b.w) + '|' + fmt(b.l);
       if (bIndex[k]) { bIndex[k].qty += b.qty; if (bIndex[k].pos.indexOf(b.pos) < 0) bIndex[k].pos += ', ' + b.pos; }
-      else { bIndex[k] = { pos: b.pos, mat: b.mat, w: b.w, l: b.l, qty: b.qty }; bMerged.push(bIndex[k]); }
+      else { bIndex[k] = { pos: b.pos, mat: b.mat, w: b.w, l: b.l, qty: b.qty, key: 'board|' + k }; bMerged.push(bIndex[k]); }
+    });
+    // double thick board is prepared stock; a figurer can switch a line to "cut for this job"
+    bMerged.forEach(function (b) {
+      b.dt = b.mat === 'DT board';
+      if (b.dt) b.first = [r3(b.w + R.oversize), r3(b.l + R.oversize)];   // cut oversized overall first, then trimmed to size
+      b.stockDefault = !!(S.stockDT && b.dt);
+      b.jobKey = b.key;
+      b.stock = b.stockDefault && !(ov[b.jobKey] && ov[b.jobKey].job);
     });
     R.boards = bMerged;
 
@@ -1228,8 +1332,8 @@ var BC = (function () {
     matKey: matKey, newFigure: newFigure, newCard: newCard, todayISO: todayISO,
     PANEL_TYPES: PANEL_TYPES, CALIPERS: CALIPERS, WOOD_SCOPES: WOOD_SCOPES, INT_TYPES: INT_TYPES, SCREWPOST: SCREWPOST,
     positionsFor: positionsFor, canUniform: canUniform, activeCards: activeCards, linerAllowed: linerAllowed, woodScope: woodScope,
-    effective: effective, roundPull: roundPull, enumeratePulls: enumeratePulls, planPull: planPull, planCorners: planCorners,
-    planCoverWithCenters: planCoverWithCenters, planTotal: planTotal, planPulls: planPulls, planPieces: planPieces,
+    effective: effective, oversizeFor: oversizeFor, roundPull: roundPull, viscoreSizes: viscoreSizes, viscoreMax: viscoreMax, enumeratePulls: enumeratePulls, planPull: planPull, planCorners: planCorners,
+    planCoverWithCenters: planCoverWithCenters, planTotal: planTotal, planPulls: planPulls, planPieces: planPieces, planSheetCount: planSheetCount, planSheets: planSheets, isNamed: isNamed,
     coverPieces: coverPieces, centerSpecs: centerSpecs, linerSpec: linerSpec, boardMaterialLabel: boardMaterialLabel,
     vendorNote: vendorNote, compute: compute
   };
@@ -1746,28 +1850,31 @@ var PDFOUT = (function () {
       });
       return out;
     };
-    // y is the text baseline. o: size, font R|B|I, align l|c|r, rot 0|90 (reads bottom to top)
+    // y is the text baseline. o: size, font R|B|I, align l|c|r, rot 0|90 (reads bottom to top), color (gray level: 0 black, 1 white)
     d.text = function (s, x, y, o) {
       o = o || {};
       var size = o.size || 10, font = o.font || 'R', w = widthOf(s, font, size), ax = x, ay = y;
+      var pre = o.color !== undefined ? 'q ' + n(o.color) + ' g ' : '', post = o.color !== undefined ? ' Q' : '';
       if (o.rot === 90) {
         if (o.align === 'c') ay = y + w / 2; else if (o.align === 'r') ay = y + w;
-        put('BT /' + FONTS[font] + ' ' + n(size) + ' Tf 0 1 -1 0 ' + n(ax) + ' ' + n(PH - ay) + ' Tm ' + lit(enc(s)) + ' Tj ET\n');
+        put(pre + 'BT /' + FONTS[font] + ' ' + n(size) + ' Tf 0 1 -1 0 ' + n(ax) + ' ' + n(PH - ay) + ' Tm ' + lit(enc(s)) + ' Tj ET' + post + '\n');
         return w;
       }
       if (o.align === 'c') ax = x - w / 2; else if (o.align === 'r') ax = x - w;
-      put('BT /' + FONTS[font] + ' ' + n(size) + ' Tf 1 0 0 1 ' + n(ax) + ' ' + n(PH - ay) + ' Tm ' + lit(enc(s)) + ' Tj ET\n');
+      put(pre + 'BT /' + FONTS[font] + ' ' + n(size) + ' Tf 1 0 0 1 ' + n(ax) + ' ' + n(PH - ay) + ' Tm ' + lit(enc(s)) + ' Tj ET' + post + '\n');
       return w;
     };
     d.line = function (x1, y1, x2, y2, o) {
       o = o || {};
       put('q 0 G ' + n(o.w || 0.6) + ' w ' + (o.dash ? '[' + o.dash.join(' ') + '] 0 d ' : '') + n(x1) + ' ' + n(PH - y1) + ' m ' + n(x2) + ' ' + n(PH - y2) + ' l S Q\n');
     };
-    // o: stroke (line width, 0 for none), fill (true = white)
+    // o: stroke (line width, 0 for none), fill (true = white, or a gray level: 0 black ... 1 white)
     d.rect = function (x, y, w, h, o) {
       o = o || {};
-      var sw = o.stroke === undefined ? 0.6 : o.stroke, op = o.fill && sw ? 'B' : o.fill ? 'f' : sw ? 'S' : 'n';
-      put('q 0 G 1 g ' + n(sw || 0.1) + ' w ' + n(x) + ' ' + n(PH - y - h) + ' ' + n(w) + ' ' + n(h) + ' re ' + op + ' Q\n');
+      var sw = o.stroke === undefined ? 0.6 : o.stroke, hasFill = o.fill !== undefined && o.fill !== null && o.fill !== false;
+      var gray = o.fill === true ? 1 : Math.max(0, Math.min(1, +o.fill || 0));
+      var op = hasFill && sw ? 'B' : hasFill ? 'f' : sw ? 'S' : 'n';
+      put('q 0 G ' + n(gray) + ' g ' + n(sw || 0.1) + ' w ' + n(x) + ' ' + n(PH - y - h) + ' ' + n(w) + ' ' + n(h) + ' re ' + op + ' Q\n');
     };
     // parallel lines clipped to a rectangle. dir: / \ | -
     d.hatch = function (x, y, w, h, o) {
@@ -1874,7 +1981,12 @@ var PDFOUT = (function () {
     const out = deepFill(BC.newFigure(S), f);
     const cards = {};
     const src = (f.int && f.int.cards) || {};
-    Object.keys(src).forEach((k) => { cards[k] = deepFill(BC.newCard(), src[k]); });
+    Object.keys(src).forEach((k) => {
+      cards[k] = deepFill(BC.newCard(), src[k]);
+      // older figures had one "corner pull" choice where the corner machine meant not viscored; the machine choice itself is gone
+      if (src[k] && src[k].cornerViscore === undefined && src[k].cornerStyle === 'machine') cards[k].cornerViscore = false;
+      delete cards[k].cornerMethod;
+    });
     if (!cards.all) cards.all = BC.newCard();
     out.int.cards = cards;
     out.overrides = f.overrides || {};
@@ -2196,13 +2308,11 @@ var PDFOUT = (function () {
     const wph = v.wood ? 'Auto' : F(S.centerWidth);
     const wTxt = v.wood ? 'auto width' : F(v.centerWidthCustom > 0 ? v.centerWidthCustom : S.centerWidth) + '" wide';
     const lTxt = v.L > 0 ? F(v.L - v.centerInset) + '" long' : 'height − ' + F(v.centerInset);
-    const inner = `<div class="grid g3">
+    const inner = `<div class="grid g2">
       ${fld('Center width', lenIn('spine.width', wph, 'Center width'), v.wood ? 'Auto = 2 × reveal + gap' : '')}
       ${fld('Length = height −', lenIn('spine.inset', F(S.centerInset), 'Center length inset'), v.L > 0 ? `${F(v.L - v.centerInset)}" long` : '')}
-      ${sp.sameMaterial ? '' : fld('Viscore', seg('spine.viscore', [[true, 'Yes'], [false, 'No']], !!sp.viscore))}
-    </div>${sp.sameMaterial ? note('Centers come off the cover material, so they are viscored the same way the cover is.') : ''}${check('spine.useFalloff', 'Cut centers from cover falloff when it fits', 'Centers come out of the cover falloff whenever the strip is wide enough and the material is the same. It is used only when it saves material.')}`;
-    const cViscored = sp.sameMaterial ? v.coverViscore : sp.viscore;
-    h += more('center', `More: center size (${wTxt}, ${lTxt}${cViscored ? ', viscored' : ''})`, inner);
+    </div>${note('Centers are always viscored, so their pull lengths are the stocked Viscore sizes (' + BC.viscoreSizes(S).map((n) => F(n)).join(', ') + '). When centers come out of the cover falloff and the cover is not viscored, production viscores the falloff before trimming them.')}${check('spine.useFalloff', 'Cut centers from cover falloff when it fits', 'Centers come out of the cover falloff whenever the strip is wide enough and the material is the same. It is used only when it saves material.')}`;
+    h += more('center', `More: center size (${wTxt}, ${lTxt}, viscored)`, inner);
     return h;
   }
 
@@ -2213,6 +2323,8 @@ var PDFOUT = (function () {
     if (BC.canUniform(pt)) h += fld('Same interior on every panel?', seg('int.uniform', [[true, 'Yes, uniform'], [false, 'No, figure each panel']], !!it.uniform));
     const entries = BC.activeCards(fig);
     entries.forEach((en, i) => { h += cardForm(en, i); });
+    const dflt = parseFloat(S.oversize) >= 0 ? parseFloat(S.oversize) : 0, cur = fig.oversize === undefined || fig.oversize === null ? '' : fig.oversize;
+    h += fld('First-cut oversize', seg('oversize', [['', 'Settings', `${F(dflt, 3)}" overall`], ['0.125', '1/8"', 'overall'], ['0.25', '1/4"', 'overall']], String(cur) === '' || isNaN(parseFloat(cur)) ? '' : String(parseFloat(cur))), `Lexide and DT first cuts are this much larger overall, added once to the width and once to the height. A second stack is then trimmed to the true size. This job: ${F(BC.oversizeFor(fig, S), 3)}" overall.`);
     return h;
   }
 
@@ -2252,14 +2364,25 @@ var PDFOUT = (function () {
     h += subh('Board details');
     if (hasBuild) h += fld('Board type', seg(`${P}.build`, [['wrapped', 'Wrapped'], ['lexide', 'Lexide']], c.build === 'lexide' ? 'lexide' : 'wrapped'));
     const matLabel = type === 'slide' ? 'Pocket material' : lexide ? 'Lexide board' : 'Board wrap';
-    const matPh = lexide ? 'Lexide - Black' : v.coverMat + ' (cover)';
+    const matPh = lexide ? S.lexideName : v.coverMat + ' (cover)';
     h += fld(matLabel, matIn(`${P}.material`, `${P}.pattern`, matPh));
+    if (lexide) {
+      const lm = (c.material || '').trim() || S.lexideName;
+      if (BC.isNamed(lm, S.lexideName)) h += note(S.stockLexide
+        ? `<b>${esc(S.lexideName)}</b> interior panels are made ahead by production, so they come from stock and the pull sheet lists them without a pull. If this job needs a non-standard size, switch it to "pull for this job" in the results. Pulled Lexide comes off ${F(S.lexideSheetW)}" × ${F(S.lexideSheetL)}" sheets, not a roll.`
+        : `<b>${esc(S.lexideName)}</b> is cut for each job from ${F(S.lexideSheetW)}" × ${F(S.lexideSheetL)}" sheets, not a roll. The first cuts run oversized, then a second stack is trimmed to size.`, 'gold');
+    }
     if (!lexide) h += `<div class="grid g2">${fld('Adhesive', seg(`${P}.viscore`, [[false, 'Glue'], [true, 'Viscore']], !!c.viscore))}</div>`;
     if (type === 'corners') {
       h += subh('Corner construction');
       h += `<div class="grid g2">${fld('Corner size', seg(`${P}.cornerSize`, [['Standard', 'Standard'], ['Large', 'Large'], ['Small', 'Small']], c.cornerSize || 'Standard'))}</div>`;
       h += fld('Corner wrap', matIn(`${P}.cornerMaterial`, `${P}.cornerPattern`, v.coverMat + ' (cover)'));
-      h += fld('Corner pull', seg(`${P}.cornerStyle`, [['viscore', 'Viscored', `${S.cornerYieldViscore} per ${F(S.cornerPullLen)}" pull`], ['machine', 'Corner machine', `${S.cornerYieldMachine} per pull, unviscored`]], c.cornerStyle === 'machine' ? 'machine' : 'viscore'));
+      const nq = Math.max(1, Math.round(S.cornerSheetsPerPull) || 4), qw = (v.roll - S.edgeTrim) / nq;
+      h += fld('Viscore', seg(`${P}.cornerViscore`, [[true, 'Viscored', `${F(S.cornerPerSheetViscore)} per sheet`], [false, 'Not viscored', `${F(S.cornerPerSheetPlain)} per sheet`]], c.cornerViscore !== false), `Each ${F(S.cornerPullLen)}" pull is cut into ${nq} sheets of ${F(qw, 2)}" × ${F(S.cornerPullLen)}".`);
+      if ((c.cornerSize || 'Standard') !== 'Standard') h += fld('Corners per sheet', inp(`${P}.cornerYield`, { ph: F(c.cornerViscore !== false ? S.cornerPerSheetViscore : S.cornerPerSheetPlain, 2), mode: 'decimal' }), `${c.cornerSize} corners cut differently. Enter what one ${F(qw, 2)}" × ${F(S.cornerPullLen)}" sheet gives.`);
+      const cm = (c.cornerMaterial || '').trim() || v.coverMat;
+      if (S.stockCorners && BC.isNamed(cm, S.cornerName) && (c.cornerSize || 'Standard') === 'Standard') h += note(`<b>${esc(S.cornerName)}</b> corners are made ahead by production, so they come from stock. The pull sheet lists them without a pull. A non-standard job can be switched to "pull for this job" in the results.`, 'gold');
+      else if (!BC.isNamed(cm, S.cornerName) || (c.cornerSize || 'Standard') !== 'Standard') h += note('These corners are pulled for the job: one pull of ' + F(S.cornerPullLen) + '" per ' + nq + ' sheets.', 'gold');
     }
     if (type === 'tabs') {
       h += subh('Tab construction');
@@ -2319,6 +2442,8 @@ var PDFOUT = (function () {
     const books = `<div class="sum-books"><b>${num(R.Q)}</b> books${R.overs ? `<span>${num(R.qty)} + ${num(R.overs)} overs</span>` : ''}</div>`;
     const mats = R.groups.map((g, i) => {
       const m = g.vendor && g.vendor.meters ? ` · ${BC.meters(g.inches).toFixed(2)} m` : '';
+      if (g.allStock) return `<a class="mrow" href="#grp-${i}" data-jump="grp-${i}"><span class="dot"></span><span class="nm">${esc(g.name)}<small>from stock</small></span><span class="yd"><b>Stock</b><small>not pulled</small></span></a>`;
+      if (g.sheeted) return `<a class="mrow" href="#grp-${i}" data-jump="grp-${i}"><span class="dot"></span><span class="nm">${esc(g.name)}<small>sheeted, not a roll</small></span><span class="yd"><b>${num(g.sheets)}</b> ${s1(g.sheets, 'sheet', 'sheets')}<small>${F(g.sheet.w)} × ${F(g.sheet.l)}" sheets</small></span></a>`;
       return `<a class="mrow" href="#grp-${i}" data-jump="grp-${i}"><span class="dot"></span><span class="nm">${esc(g.name)}<small>${num(g.pulls)} ${s1(g.pulls, 'pull', 'pulls')}</small></span><span class="yd"><b>${yd(g.inches)}</b> yds<small>${F(g.inches, 1)}"${m}</small></span></a>`;
     }).join('');
     const msgs = R.warnings.map(msgHTML).concat(R.notes.map((t) => msgHTML({ level: 'note', text: t })));
@@ -2369,16 +2494,33 @@ var PDFOUT = (function () {
   function pieceMeta(p) {
     const ex = [];
     if (p.dt) ex.push([esc(p.dtLabel || 'DT'), `${F(p.dt[0])} × ${F(p.dt[1])}`]);
+    if (p.dt && !p.stock && lastR && lastR.oversize > 0) ex.push(['First cut', `${F(p.dt[0] + lastR.oversize, 3)} × ${F(p.dt[1] + lastR.oversize, 3)} (${F(lastR.oversize, 3)}" oversize overall)`]);
     const c = p.plan && (p.plan.useSplit && p.plan.split ? p.plan.split : p.plan.chosen);
     if (c) ex.push(['Cut orientation', c.orient === 'rotated' ? 'Rotated' : 'Standard']);
     ex.push(['Viscore', p.viscore ? 'Yes' : 'No']);
     return ex;
   }
 
+  // prepared stock: nothing to pull; the figurer can still switch it to a job pull (non-standard size)
+  function stockHTML(text, key) {
+    return `<div class="pull stock"><div class="pull-main"><b>From stock</b>, not pulled for this job</div><div class="pull-sub">${text}</div>
+      <div><button type="button" class="btn sm" data-act="jobpull" data-key="${esc(key)}">Pull for this job instead</button></div></div>`;
+  }
+  const ovTxt = (a) => `${F(a, 3)}"`;
+  // sheeted piece: first cut (oversized overall) then the trim to the true size
+  const firstCut = (c) => `${F(c.across, 3)}" × ${F(c.along, 3)}"`;
+  const finalCut = (c) => `${F(c.finalAcross, 3)}" × ${F(c.finalAlong, 3)}"`;
   const fromFall = (p) => (p.kind === 'center' && p.fromFalloff && p.fromFalloff.from ? ` + ${num(p.fromFalloff.from)} from the cover falloff` : '');
   function pullHTML(p) {
     const pl = p.plan;
     if (!pl || pl.error) return `<div class="msg error"><span class="ic">!</span><span class="tx">${esc(pl ? pl.error : 'Could not figure this piece.')}</span></div>`;
+    if (pl.stock) return stockHTML(num(p.qty) + ' ' + noun(p, p.qty).toLowerCase() + ' needed. Production makes this ahead of time.', p.jobKey);
+    if (pl.sheeted) {
+      const c = pl.chosen, sh = pl.sheet;
+      return `<div class="pull"><div class="pull-main">Take <b>${c.x}</b> ${s1(c.x, 'sheet', 'sheets')} of ${F(sh.w)}" × ${F(sh.l)}"</div>
+        <div class="pull-sub">${c.per} ${noun(p, c.per).toLowerCase()} per sheet (${c.Po} across × ${c.n} down). Cut ${inch(c.across)} across the ${F(sh.w)}" side and ${inch(c.along)} long.${c.allow > 0 ? ` That is ${ovTxt(c.allow)} oversize overall. Stack the first cuts, then trim them to <b>${finalCut(c)}</b>.` : ''}</div>
+        <div class="pull-tot">${num(c.pieces)} ${noun(p, c.pieces).toLowerCase()} for ${num(p.qty)} needed · <b>${c.x} ${s1(c.x, 'sheet', 'sheets')}</b></div></div>`;
+    }
     if (pl.none) return `<div class="pull"><div class="pull-main">No separate pull</div><div class="pull-sub">All ${num(p.qty)} ${noun(p, p.qty).toLowerCase()} come from the cover falloff.</div></div>`;
     if (pl.useSplit && pl.split) {
       const s = pl.split;
@@ -2398,13 +2540,15 @@ var PDFOUT = (function () {
   function calloutsHTML(p) {
     const pl = p.plan;
     let h = '';
-    if (!pl || pl.error) return h;
+    if (!pl || pl.error || pl.stock) return h;
+    if (p.stockDefault && !p.stock) h += `<div class="callout"><span><b>Pulled for this job.</b> ${pl.sheeted ? 'Lexide is normally made ahead from stock.' : 'This is normally made ahead from stock.'}</span><button type="button" class="btn sm" data-act="jobpull" data-key="${esc(p.jobKey)}">Use stock</button></div>`;
+    if (pl.sheeted) return h;
     if (p.falloff && p.kind === 'cover') {
       const f = p.falloff;
-      h += `<div class="callout fall"><span><b>Use the falloff:</b> ${f.perPull} ${s1(f.perPull, 'center', 'centers')} per pull from the first ${num(f.pullsUsed)} ${s1(f.pullsUsed, 'pull', 'pulls')} = ${num(f.from)} centers.${f.saves > 0.5 ? ` Saves ${F(f.saves)}" over pulling centers separately.` : ''}</span></div>`;
+      h += `<div class="callout fall"><span><b>Use the falloff:</b> ${f.perPull} ${s1(f.perPull, 'center', 'centers')} per pull from the first ${num(f.pullsUsed)} ${s1(f.pullsUsed, 'pull', 'pulls')} = ${num(f.from)} centers.${f.saves > 0.5 ? ` Saves ${F(f.saves)}" over pulling centers separately.` : ''}${f.viscoreFirst ? ' Viscore the falloff first, then trim the centers out.' : ''}</span></div>`;
     }
     if (p.kind === 'center' && p.fromFalloff && !pl.none) {
-      h += `<div class="callout fall"><span>${num(p.fromFalloff.from)} of ${num(p.qty)} centers come from the cover falloff. The pull below covers the other ${num(p.fromFalloff.balance)}.</span></div>`;
+      h += `<div class="callout fall"><span>${num(p.fromFalloff.from)} of ${num(p.qty)} centers come from the cover falloff. The pull below covers the other ${num(p.fromFalloff.balance)}.${p.fromFalloff.viscoreFirst ? ' The falloff is viscored before the centers are trimmed out.' : ''}</span></div>`;
     }
     if (p.falloffNote) h += `<div class="callout mute"><span>${esc(p.falloffNote)}</span></div>`;
     if (pl.overridden && pl.best) {
@@ -2420,7 +2564,7 @@ var PDFOUT = (function () {
 
   function altsHTML(p) {
     const pl = p.plan;
-    if (!pl || pl.error || pl.none || !pl.cands || pl.cands.length < 2) return '';
+    if (!pl || pl.error || pl.none || pl.stock || pl.sheeted || !pl.cands || pl.cands.length < 2) return '';
     const joint = pl.joint;
     let rows;
     if (joint) {
@@ -2447,7 +2591,7 @@ var PDFOUT = (function () {
       return [Object.assign({ x: s.main.x, len: s.main.len, n: s.main.n }, base), Object.assign({ x: 1, len: s.rem.len, n: s.rem.n }, base)];
     }
     const c = pl.chosen;
-    return [{ x: c.x, len: c.len, n: c.n, Po: c.Po, across: c.across, along: c.along, orient: c.orient }];
+    return [{ x: c.x, len: c.len, n: c.n, Po: c.Po, across: c.across, along: c.along, orient: c.orient, fa: c.finalAcross, fl: c.finalAlong, allow: c.allow }];
   }
   // centers that fit in the falloff strip beside the pieces: {ac across, dn down} or null
   function centerGrid(sp, cx) {
@@ -2484,7 +2628,9 @@ var PDFOUT = (function () {
     const lab = `${F(sp.across)} × ${F(sp.along)}`;
     const fs = Math.min(2.1, sp.along * 0.34, sp.across / (lab.length * 0.6));
     if (fs >= 0.95) s += `<text x="${f(sp.across / 2)}" y="${f(sp.along / 2 + fs * 0.35)}" font-size="${f(fs)}" text-anchor="middle" class="pt">${lab}</text>`;
-    if (sp.unused > 0) s += `<rect x="${f((sp.Po - sp.unused) * sp.across)}" y="${f((sp.n - 1) * sp.along)}" width="${f(sp.unused * sp.across)}" height="${f(sp.along)}" fill="url(#${uid}h)" class="unused"/>`;
+    const nq = sp.quarters || 1, qcols = sp.qcols || sp.Po;
+    if (sp.unused > 0) for (let q = 0; q < nq; q++) s += `<rect x="${f((q * qcols + qcols - sp.unused) * sp.across)}" y="${f((sp.n - 1) * sp.along)}" width="${f(sp.unused * sp.across)}" height="${f(sp.along)}" fill="url(#${uid}h)" class="unused"/>`;
+    for (let q = 1; q < nq; q++) s += `<line x1="${f(q * qcols * sp.across)}" y1="0" x2="${f(q * qcols * sp.across)}" y2="${f(gh)}" class="qd"/>`;
     s += `<rect class="rollo" x="0" y="0" width="${f(R)}" height="${f(L)}"/>`;
     // dimensions: roll width and its parts across the top, pull length down the left
     const fz = 2, y1 = -2, y2 = -5;
@@ -2494,15 +2640,16 @@ var PDFOUT = (function () {
       if (txt && (force || (x1 - x0) >= txt.length * fz * 0.62)) o += `<text x="${f((x0 + x1) / 2)}" y="${f(y - 0.55)}" font-size="${fz}" text-anchor="middle" class="dt">${txt}</text>`;
       return o;
     };
-    s += seg(0, gw, y1, F(gw) + '"');
+    if (nq > 1) for (let q = 0; q < nq; q++) s += seg(q * qcols * sp.across, (q + 1) * qcols * sp.across, y1, F(qcols * sp.across) + '"');
+    else s += seg(0, gw, y1, F(gw) + '"');
     if (fw > 0.01) s += seg(gw, U, y1, F(fw) + '"');
     if (R - U > 0.01) s += seg(U, R, y1, '');
-    s += seg(0, R, y2, `${F(R)}" roll (${F(U)}" usable)`, true);
+    s += seg(0, R, y2, cx.sheet ? `${F(R)}" × ${F(L)}" sheet` : `${F(R)}" roll (${F(U)}" usable)`, true);
     s += `<line x1="-3" y1="0" x2="-3" y2="${f(L)}" class="dl"/>${tick(0, -3, false)}${tick(L, -3, false)}`;
-    s += `<text transform="translate(-3.9 ${f(L / 2)}) rotate(-90)" font-size="${fz}" text-anchor="middle" class="dt">${F(L)}" pull</text>`;
+    s += `<text transform="translate(-3.9 ${f(L / 2)}) rotate(-90)" font-size="${fz}" text-anchor="middle" class="dt">${F(L)}" ${cx.sheet ? 'sheet' : 'pull'}</text>`;
     if (gh < L - 0.01) s += `<line x1="-1.3" y1="0" x2="-1.3" y2="${f(gh)}" class="dl"/>${tick(0, -1.3, false)}${tick(gh, -1.3, false)}`;
     const vb = [-padL, -padT, R + padL + padR, L + padT + padB].map(f).join(' ');
-    return { svg: `<svg class="lay-svg" viewBox="${vb}" role="img" aria-label="${esc(cx.name)} pull layout, ${F(R)} inch roll, ${F(L)} inch pull, ${sp.Po} across by ${sp.n} down" preserveAspectRatio="xMidYMin meet"><defs>${d}</defs>${s}</svg>`, centers: ctn };
+    return { svg: `<svg class="lay-svg" viewBox="${vb}" role="img" aria-label="${esc(cx.name)} cut layout, ${F(R)} inch ${cx.sheet ? 'wide sheet' : 'roll'}, ${F(L)} inch ${cx.sheet ? 'long sheet' : 'pull'}, ${sp.Po} across by ${sp.n} down" preserveAspectRatio="xMidYMin meet"><defs>${d}</defs>${s}</svg>`, centers: ctn };
   }
   function layKey(items) {
     return `<div class="lay-key">${items.map((i) => `<span><i class="sw ${i[0]}"></i>${esc(i[1])}</span>`).join('')}</div>`;
@@ -2511,48 +2658,47 @@ var PDFOUT = (function () {
   function layModel(p, g) {
     const specs = pullSpecs(p);
     if (!specs.length) return null;
-    const roll = g.roll, usable = roll - S.edgeTrim;
+    const roll = g.roll, usable = g.usable !== undefined ? g.usable : roll - S.edgeTrim, sheet = !!p.sheeted;
     const fall = p.kind === 'cover' && p.falloff && p.falloff.cw ? p.falloff : null;
     const nm = noun(p, 2).toLowerCase();
     const figs = specs.map((sp, i) => {
-      const cx = { roll: roll, usable: usable, trim: S.pullTrim, name: p.title, fall: fall };
+      const cx = { roll: roll, usable: usable, trim: S.pullTrim, name: p.title, fall: fall, sheet: sheet };
       const cg = centerGrid(sp, cx), ct = cg ? cg.ac * cg.dn : 0;
-      const cap = `${specs.length > 1 ? (i === 0 ? 'Long pull' : 'Short pull') + ': ' : ''}${num(sp.x)} ${s1(sp.x, 'sheet', 'sheets')} @ ${inch(sp.len)} · ${sp.Po} across × ${sp.n} down = ${sp.Po * sp.n} ${nm}${ct ? ` + ${ct} ${s1(ct, 'center', 'centers')} from the falloff` : ''}`;
+      const cap = sheet
+        ? `${num(sp.x)} ${s1(sp.x, 'sheet', 'sheets')} of ${inch(roll)} × ${inch(sp.len)} · ${sp.Po} across × ${sp.n} down = ${sp.Po * sp.n} ${nm} per sheet`
+        : `${specs.length > 1 ? (i === 0 ? 'Long pull' : 'Short pull') + ': ' : ''}${num(sp.x)} ${s1(sp.x, 'sheet', 'sheets')} @ ${inch(sp.len)} · ${sp.Po} across × ${sp.n} down = ${sp.Po * sp.n} ${nm}${ct ? ` + ${ct} ${s1(ct, 'center', 'centers')} from the falloff` : ''}`;
       return { sp: sp, cx: cx, cap: cap, centers: ct };
     });
     const sp0 = specs[0];
-    const key = [['pcs', `${p.title} ${F(sp0.across)} × ${F(sp0.along)}${sp0.orient === 'rotated' ? ' (rotated)' : ''}`]];
+    const key = [['pcs', sheet && sp0.allow > 0 ? `${p.title} first cut ${F(sp0.across, 3)} × ${F(sp0.along, 3)}${sp0.orient === 'rotated' ? ' (rotated)' : ''}` : `${p.title} ${F(sp0.across)} × ${F(sp0.along)}${sp0.orient === 'rotated' ? ' (rotated)' : ''}`]];
     if (fall && fall.cw) key.push(['ct', `Center ${F(fall.cw)} × ${F(fall.cl)}`]);
-    key.push(['hatch', 'Falloff and trim']);
+    key.push(['hatch', sheet ? 'Waste' : 'Falloff and trim']);
     const notes = [];
     if (fall && fall.pullsUsed && fall.x && fall.pullsUsed < fall.x) notes.push(`Centers come out of the first ${num(fall.pullsUsed)} of ${num(fall.x)} pulls.`);
+    if (sheet && sp0.allow > 0) notes.push(`First cuts run ${F(sp0.allow, 3)}" oversize overall. Trim to ${F(sp0.fa, 3)}" × ${F(sp0.fl, 3)}" after the first stack is cut.`);
     if (g.pattern) notes.push('Pattern sensitive: cut in the standard direction only.');
     return { title: 'to scale', figs: figs, key: key, notes: notes };
   }
-  // Corners are die cut from a fixed pull; drawn as a schematic of the yield, not exact positions
+  // Corners come off a fixed 21" pull cut into quarter sheets; drawn as a schematic of the yield, not exact positions
   function cornerModel(c, g) {
     const pl = c.plan;
-    if (!pl || !(pl.per > 0)) return null;
-    const use = pl.useSplit && pl.split;
-    const specs = use ? [{ x: pl.split.main.x, len: pl.split.main.len, per: pl.per }, { x: 1, len: pl.split.rem.len, per: pl.split.rem.per }] : [{ x: pl.x, len: pl.len, per: pl.per }];
-    const roll = g.roll, U = roll - S.edgeTrim;
-    const figs = specs.map((sp, i) => {
-      // the factor pair of `per` whose tiles are closest to square; otherwise a near-square grid with the leftover cells hatched
-      let best = null;
-      for (let cc = 1; cc <= sp.per; cc++) {
-        if (sp.per % cc) continue;
-        const w = U / cc, h = sp.len / (sp.per / cc), sc = Math.abs(Math.log(w / h));
-        if (!best || sc < best.sc) best = { cols: cc, rows: sp.per / cc, sc: sc };
-      }
-      let cols = best.cols, rows = best.rows, unused = 0;
-      if (best.sc > Math.log(2)) {
-        cols = Math.max(1, Math.round(Math.sqrt(sp.per * U / sp.len))); rows = Math.ceil(sp.per / cols); unused = cols * rows - sp.per;
-        if (unused >= cols) { rows = Math.max(1, rows - 1); unused = 0; }
-      }
-      const cap = `${specs.length > 1 ? (i === 0 ? 'Long pull' : 'Short pull') + ': ' : ''}${num(sp.x)} ${s1(sp.x, 'sheet', 'sheets')} @ ${inch(sp.len)} · ${sp.per} corners per pull (${c.viscore ? 'die cut' : 'corner machine'})`;
-      return { sp: { len: sp.len, n: rows, Po: cols, across: U / cols, along: sp.len / rows, unused: unused }, cx: { roll: roll, usable: U, trim: 0, name: 'Corners', fall: null }, cap: cap, noText: true, centers: 0 };
-    });
-    return { title: 'schematic', figs: figs, key: [['pcs', 'Corners'], ['hatch', 'Trim']], notes: ['Corners are die cut, so the die sets their exact positions.'] };
+    if (!pl || !(pl.per > 0) || c.stock) return null;
+    const n = pl.n, sw = pl.sw, len = pl.len, per = Math.max(1, Math.round(pl.per));
+    // grid for one sheet: the factor pair of `per` whose tiles are closest to square; otherwise a near-square grid with the leftover cells hatched
+    let best = null;
+    for (let cc = 1; cc <= per; cc++) {
+      if (per % cc) continue;
+      const w = sw / cc, h = len / (per / cc), sc = Math.abs(Math.log(w / h));
+      if (!best || sc < best.sc) best = { cols: cc, rows: per / cc, sc: sc };
+    }
+    let cols = best.cols, rows = best.rows, unused = 0;
+    if (best.sc > Math.log(2)) {
+      cols = Math.max(1, Math.round(Math.sqrt(per * sw / len))); rows = Math.ceil(per / cols); unused = cols * rows - per;
+      if (unused >= cols) { rows = Math.max(1, rows - 1); unused = 0; }
+    }
+    const cap = `${num(pl.x)} ${s1(pl.x, 'pull', 'pulls')} @ ${inch(len)}, each cut into ${n} sheets of ${F(sw, 2)}" × ${inch(len)} · ${F(pl.per, 2)} corners per sheet, ${F(pl.perPull, 2)} per pull`;
+    const fig = { sp: { len: len, n: rows, Po: cols * n, across: sw / cols, along: len / rows, unused: unused, quarters: n, qcols: cols }, cx: { roll: g.roll, usable: sw * n, trim: 0, name: 'Corners', fall: null }, cap: cap, noText: true, centers: 0 };
+    return { title: 'schematic', figs: [fig], key: [['pcs', 'Corners'], ['hatch', 'Trim']], notes: ['Corner positions are a guide to the yield; the cutter sets the exact layout.'] };
   }
   function layBlock(m) {
     const figs = m.figs.map((f) => {
@@ -2577,40 +2723,53 @@ var PDFOUT = (function () {
   function cornerCard(c, g) {
     const pl = c.plan;
     if (!pl || !(pl.per > 0)) return '';
-    const use = pl.useSplit && pl.split;
     const rows = `<table class="bd"><tr><td>Corners</td><td class="n">${num(c.qty)}</td><td></td><td></td></tr>
-      <tr class="meta"><td>Pull</td><td colspan="3">${c.viscore ? 'Viscored' : 'Corner machine, unviscored'} · ${pl.per} per ${inch(pl.len)} pull</td></tr>
-      <tr class="meta"><td>Size</td><td colspan="3">${esc(c.size)}</td></tr></table>`;
-    let pull;
-    if (use) {
-      const s = pl.split;
-      pull = `<div class="pull"><div class="pull-main">Pull <b>${s.main.x}</b> ${s1(s.main.x, 'sheet', 'sheets')} @ <b>${inch(s.main.len)}</b> long</div><div class="then">+ <b>1</b> sheet @ <b>${inch(s.rem.len)}</b> long (${s.rem.per} corners)</div><div class="pull-tot">${num(s.pieces)} corners for ${num(c.qty)} needed · <b>${F(s.total)}" = ${yd(s.total)} yds</b></div></div>`;
+      <tr class="meta"><td>Viscore</td><td colspan="3">${c.viscore ? 'Yes' : 'No'}</td></tr>
+      <tr class="meta"><td>Size</td><td colspan="3">${esc(c.size)}${pl.custom ? ` · ${F(pl.per, 2)} per sheet` : ''}</td></tr></table>`;
+    let pull, lay = '', call = '';
+    if (c.stock) {
+      pull = stockHTML(`${num(c.qty)} corners needed (${c.viscore ? 'viscored' : 'not viscored'}). Production makes ${esc(c.mat)} corners ahead of time.`, c.jobKey);
     } else {
-      pull = `<div class="pull"><div class="pull-main">Pull <b>${pl.x}</b> ${s1(pl.x, 'sheet', 'sheets')} @ <b>${inch(pl.len)}</b> long</div><div class="pull-sub">${pl.per} corners per pull (die cut).</div><div class="pull-tot">${num(pl.pieces)} corners for ${num(c.qty)} needed · <b>${F(pl.total)}" = ${yd(pl.total)} yds</b></div></div>`;
-    }
-    let call = '';
-    if (pl.split) {
-      call = use
-        ? `<div class="callout"><span><b>Short last pull in use</b>, saves ${F(pl.split.saves)}". Cutter turns the die-cut sheet for that one.</span><button type="button" class="btn sm" data-act="split" data-key="${esc(c.key)}">Back to even pulls</button></div>`
-        : `<div class="callout"><span><b>Short last pull:</b> ${pl.split.main.x} @ ${inch(pl.split.main.len)} + 1 @ ${inch(pl.split.rem.len)} (${pl.split.rem.per} corners). Saves ${F(pl.split.saves)}".</span><button type="button" class="btn sm" data-act="split" data-key="${esc(c.key)}">Use it</button></div>`;
+      pull = `<div class="pull">
+        <div class="pull-main">Pull <b>${pl.x}</b> ${s1(pl.x, 'sheet', 'sheets')} @ <b>${inch(pl.len)}</b> long</div>
+        <div class="pull-sub">Cut each pull into ${pl.n} sheets of ${F(pl.sw, 2)}" × ${F(pl.len)}" (${pl.cut} sheets, ${pl.sheets} needed). ${F(pl.per, 2)} corners per sheet. ${c.viscore ? 'Viscore, then cut.' : 'Not viscored.'}</div>
+        <div class="pull-tot">${num(pl.pieces)} corners for ${num(c.qty)} needed · <b>${F(pl.total)}" = ${yd(pl.total)} yds</b></div></div>`;
+      lay = cornerLayHTML(c, g);
+      if (c.stockDefault) call = `<div class="callout"><span><b>Pulled for this job.</b> ${esc(c.mat)} corners are normally made ahead from stock.</span><button type="button" class="btn sm" data-act="jobpull" data-key="${esc(c.jobKey)}">Use stock</button></div>`;
     }
     return `<article class="pc"><div class="pc-h"><h4>Corners</h4><span class="pos">${esc(c.posLabel)}</span><span class="need">4 per panel</span></div>
-      <div class="pc-body"><div>${rows}</div><div style="display:grid;gap:8px">${pull}${cornerLayHTML(c, g)}${call}</div></div></article>`;
+      <div class="pc-body"><div>${rows}</div><div style="display:grid;gap:8px">${pull}${lay}${call}</div></div></article>`;
   }
 
   function groupCard(g, i, R) {
     const vn = g.vendor ? `<span class="vn">${esc(g.vendor.text)}${g.vendor.meters ? ` This job: ${BC.meters(g.inches).toFixed(2)} m.` : ''}</span>` : '';
-    const usable = g.roll - S.edgeTrim;
+    let tot, meta;
+    if (g.allStock) {
+      tot = '<div class="tot"><b>From stock</b><small>nothing pulled</small></div>';
+      meta = `<div class="grp-meta"><span>Made ahead by production. Listed here so the figure is complete.</span>${vn}</div>`;
+    } else if (g.sheeted) {
+      tot = `<div class="tot"><b>${num(g.sheets)} ${s1(g.sheets, 'sheet', 'sheets')}</b><small>${F(g.sheet.w)}" × ${F(g.sheet.l)}" sheets</small></div>`;
+      meta = `<div class="grp-meta"><span>Sheeted, not a roll: ${F(g.sheet.w)}" × ${F(g.sheet.l)}"${g.sheet.uw < g.sheet.w - 0.001 ? ` (${F(g.sheet.uw)}" × ${F(g.sheet.ul)}" usable)` : ''}</span>${vn}</div>`;
+    } else {
+      tot = `<div class="tot"><b>${yd(g.inches)} yds</b><small>${F(g.inches, 1)}" · ${num(g.pulls)} ${s1(g.pulls, 'pull', 'pulls')}</small></div>`;
+      meta = `<div class="grp-meta"><label>Roll <input data-roll="${esc(g.key)}" value="${esc((fig.rolls || {})[g.key] || '')}" placeholder="${F(R.v.roll)}" inputmode="decimal" aria-label="Roll width for ${esc(g.name)}">"</label><span>${F(g.usable)}" usable</span>${vn}</div>`;
+    }
     return `<section class="grp" id="grp-${i}">
-      <header class="grp-h"><h3>${esc(g.name)}</h3>${g.pattern ? '<span class="badge pat">Pattern sensitive</span>' : ''}<div class="tot"><b>${yd(g.inches)} yds</b><small>${F(g.inches, 1)}" · ${num(g.pulls)} ${s1(g.pulls, 'pull', 'pulls')}</small></div></header>
-      <div class="grp-meta"><label>Roll <input data-roll="${esc(g.key)}" value="${esc((fig.rolls || {})[g.key] || '')}" placeholder="${F(R.v.roll)}" inputmode="decimal" aria-label="Roll width for ${esc(g.name)}">"</label><span>${F(usable)}" usable</span>${vn}</div>
+      <header class="grp-h"><h3>${esc(g.name)}</h3>${g.pattern ? '<span class="badge pat">Pattern sensitive</span>' : ''}${tot}</header>
+      ${meta}
       <div class="pcs">${g.items.map((p) => pieceCard(p, g)).join('')}${g.corners.map((c) => cornerCard(c, g)).join('')}</div></section>`;
   }
 
   function boardsCard(R) {
     if (!R.boards.length) return '';
-    const rows = R.boards.map((b) => `<tr><td><b>${esc(b.mat)}</b></td><td>${withFrac(b.w)} × ${withFrac(b.l)}</td><td class="r"><b>${num(b.qty)}</b></td><td>${esc(b.pos)}</td></tr>`).join('');
-    return `<section class="grp boards"><header class="grp-h"><h3>Boards &amp; DT to cut</h3></header><div class="tblwrap"><table><thead><tr><th>Board</th><th>Size</th><th class="r">Qty</th><th>For</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+    const rows = R.boards.map((b) => {
+      const src = !b.dt ? 'Cut' : b.stock ? '<span class="badge mine">From stock</span>' : 'Cut for job';
+      const act = !b.dt ? '' : b.stock
+        ? `<button type="button" class="btn sm" data-act="jobpull" data-key="${esc(b.jobKey)}">Cut for this job</button>`
+        : b.stockDefault ? `<button type="button" class="btn sm" data-act="jobpull" data-key="${esc(b.jobKey)}">Use stock</button>` : '';
+      return `<tr><td><b>${esc(b.mat)}</b></td><td>${withFrac(b.w)} × ${withFrac(b.l)}</td><td>${b.dt && !b.stock && b.first ? `${F(b.first[0], 3)} × ${F(b.first[1], 3)}` : '<span class="hint">–</span>'}</td><td class="r"><b>${num(b.qty)}</b></td><td>${esc(b.pos)}</td><td>${src}</td><td class="r">${act}</td></tr>`;
+    }).join('');
+    return `<section class="grp boards"><header class="grp-h"><h3>Boards &amp; DT</h3></header><div class="tblwrap"><table><thead><tr><th>Board</th><th>Final size</th><th>First cut</th><th class="r">Qty</th><th>For</th><th>Source</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
 
   /* ---------------- job details used on the pull sheets ---------------- */
@@ -2636,39 +2795,47 @@ var PDFOUT = (function () {
     const pl = p.plan, N = noun(p, 2);
     if (!pl || pl.error) return { err: pl ? pl.error : 'Could not figure this piece.' };
     const rows = [];
-    if (pl.none) {
-      rows.push(['Pull', 'None - all from cover falloff']);
+    let title = 'PULL';
+    if (pl.stock) {
+      title = 'FROM STOCK';
+      rows.push(['Source', 'Not pulled for this job', true]);
+      rows.push([`Total ${N} needed =`, num(p.qty)]);
+    } else if (pl.sheeted) {
+      const c = pl.chosen, sh = pl.sheet;
+      title = 'TAKE SHEETS';
+      rows.push(['Take', `${c.x} ${s1(c.x, 'sheet', 'sheets')} of ${F(sh.w)}" × ${F(sh.l)}"`, true]);
+      rows.push(['Pieces Out', `${c.per} ${N} per sheet (${c.Po} across × ${c.n} down)\nfirst cut ${F(c.across, 3)}" across the ${F(sh.w)}" side and ${F(c.along, 3)}" long`]);
+      if (c.allow > 0) rows.push(['Then Trim', `${F(c.allow, 3)}" oversize overall. Stack the first cuts, then trim to ${F(c.finalAcross, 3)}" × ${F(c.finalAlong, 3)}"`]);
+      rows.push([`Total ${N} =`, num(c.pieces)]);
+      rows.push(['MATERIAL NEEDED =', `${c.x} ${s1(c.x, 'sheet', 'sheets')} (${F(sh.w)}" × ${F(sh.l)}" Lexide)`, true]);
+    } else if (pl.none) {
+      rows.push(['Pull', 'None - all from cover falloff', true]);
       rows.push([`Total ${N} =`, `${num(p.qty)} (from cover falloff)`]);
     } else if (pl.useSplit && pl.split) {
       const s = pl.split;
-      rows.push(['Pull', `${s.main.x} ${s1(s.main.x, 'sheet', 'sheets')} @ ${F(s.main.len)}" long, then 1 sheet @ ${F(s.rem.len)}" long`]);
+      rows.push(['Pull', `${s.main.x} ${s1(s.main.x, 'sheet', 'sheets')} @ ${F(s.main.len)}" long, then 1 sheet @ ${F(s.rem.len)}" long`, true]);
       rows.push(['Pieces Out', `${s.main.per} ${N} per ${F(s.main.len)}" pull (${s.Po} across × ${s.main.n} down); ${s.rem.per} on the ${F(s.rem.len)}" pull (${s.Po} across × ${s.rem.n} down)\ncut ${F(s.across)}" out of roll width and ${F(s.along)}" long`]);
       rows.push([`Total ${N} =`, num(s.pieces)]);
       rows.push(['MATERIAL NEEDED =', `${F(s.total)}" (inches) = ${yd(s.total)} yds`, true]);
     } else {
       const c = pl.chosen;
-      rows.push(['Pull', `${c.x} ${s1(c.x, 'sheet', 'sheets')} @ ${F(c.len)}" long`]);
+      rows.push(['Pull', `${c.x} ${s1(c.x, 'sheet', 'sheets')} @ ${F(c.len)}" long`, true]);
       rows.push(['Pieces Out', `${c.per} ${N} per pull (${c.Po} across × ${c.n} down)\ncut ${F(c.across)}" out of roll width and ${F(c.along)}" long`]);
-      if (p.kind === 'cover' && p.falloff) rows.push(['Use Falloff', `${p.falloff.perPull} Centers per pull from the first ${num(p.falloff.pullsUsed)} pulls = ${num(p.falloff.from)} centers`]);
+      if (p.kind === 'cover' && p.falloff) rows.push(['Use Falloff', `${p.falloff.perPull} Centers per pull from the first ${num(p.falloff.pullsUsed)} pulls = ${num(p.falloff.from)} centers` + (p.falloff.viscoreFirst ? '\nViscore the falloff first, then trim the centers out.' : '')]);
       rows.push([`Total ${N} =`, num(c.pieces) + (p.kind === 'center' && p.fromFalloff ? ` (+ ${num(p.fromFalloff.from)} from cover falloff)` : '')]);
       rows.push(['MATERIAL NEEDED =', `${F(c.total)}" (inches) = ${yd(c.total)} yds`, true]);
     }
-    return { rows: rows };
+    return { rows: rows, title: title };
   }
   function cornerPullRows(c) {
-    const pl = c.plan, use = pl.useSplit && pl.split, rows = [];
-    if (use) {
-      rows.push(['Pull', `${pl.split.main.x} ${s1(pl.split.main.x, 'sheet', 'sheets')} @ ${F(pl.split.main.len)}" long, then 1 sheet @ ${F(pl.split.rem.len)}" long`]);
-      rows.push(['Pieces Out', `${pl.per} Corners per ${F(pl.split.main.len)}" pull; ${pl.split.rem.per} on the ${F(pl.split.rem.len)}" pull`]);
-      rows.push(['Total Corners =', num(pl.split.pieces)]);
-      rows.push(['MATERIAL NEEDED =', `${F(pl.split.total)}" (inches) = ${yd(pl.split.total)} yds`, true]);
-    } else {
-      rows.push(['Pull', `${pl.x} ${s1(pl.x, 'sheet', 'sheets')} @ ${F(pl.len)}" long`]);
-      rows.push(['Pieces Out', `${pl.per} Corners per pull`]);
-      rows.push(['Total Corners =', num(pl.pieces)]);
-      rows.push(['MATERIAL NEEDED =', `${F(pl.total)}" (inches) = ${yd(pl.total)} yds`, true]);
-    }
-    return { rows: rows };
+    const pl = c.plan;
+    if (c.stock) return { title: 'FROM STOCK', rows: [['Source', 'Not pulled for this job', true], ['Total Corners =', num(c.qty)]] };
+    return { title: 'PULL', rows: [
+      ['Pull', `${pl.x} ${s1(pl.x, 'sheet', 'sheets')} @ ${F(pl.len)}" long`, true],
+      ['Cut Into', `${pl.n} sheets of ${F(pl.sw, 2)}" × ${F(pl.len)}" each (${pl.cut} sheets, ${pl.sheets} needed)`],
+      ['Pieces Out', `${F(pl.per, 2)} Corners per sheet${c.viscore ? ', viscored' : ', not viscored'}`],
+      ['Total Corners =', num(pl.pieces)],
+      ['MATERIAL NEEDED =', `${F(pl.total)}" (inches) = ${yd(pl.total)} yds`, true]] };
   }
 
   function buildSheets() {
@@ -2687,6 +2854,14 @@ var PDFOUT = (function () {
       const size = o.size || FS, lead = o.lead || size * 1.22, lines = d.wrap(s, w, o);
       lines.forEach((ln, i) => T(ln, x, yy + size * 0.88 + i * lead, { size: size, font: o.font || 'R' }));
       return lines.length * lead;
+    };
+    // height kv would use for these rows, without drawing
+    const kvH = (w, rows, o) => {
+      o = o || {};
+      const lw = o.lw || 64, size = o.size || FS, lead = size * 1.25;
+      let h = 0;
+      rows.forEach((r) => { h += Math.max(1, d.wrap(r[1], w - lw, { size: size, font: r[2] ? 'B' : 'R' }).length) * lead + 1.4; });
+      return h;
     };
     // label and value rows; the value wraps
     const kv = (x, yy, w, rows, o) => {
@@ -2766,6 +2941,8 @@ var PDFOUT = (function () {
       return Math.max(L, Rr) + 6;
     };
 
+    const BOX_GRAY = 0.92;     // body of the pull box
+    const CENTER_GRAY = 0.8;   // centers cut from the falloff print as a light gray block
     /* ---- the cut-layout diagram, to scale ---- */
     const diagram = (sp, cx, x0, y0, W, noText) => {
       const Rw = cx.roll, U = cx.usable, L = sp.len, padL = 22, padT = 28, padR = 4;
@@ -2780,10 +2957,9 @@ var PDFOUT = (function () {
       if (L - gh > 0.01) d.hatch(ox, oy + gh * k, U * k, (L - gh) * k, { gap: HG, w: 0.35 });
       if (fw > 0.01) d.hatch(ox + gw * k, oy, fw * k, gh * k, { gap: HG, w: 0.35 });
       const cg = centerGrid(sp, cx);
-      if (cg) {   // centers cut out of the falloff: outlined, with vertical hatching so they read apart from the falloff
+      if (cg) {   // centers cut out of the falloff: light gray with a dark outline, so they read apart from the hatched falloff
         const cw = cx.fall.cw, cl = cx.fall.cl, bx = ox + gw * k, bw = cg.ac * cw * k, bh = cg.dn * cl * k;
-        d.rect(bx, oy, bw, bh, { stroke: 0, fill: true });
-        d.hatch(bx, oy, bw, bh, { dir: '|', gap: 2.8, w: 0.3 });
+        d.rect(bx, oy, bw, bh, { stroke: 0, fill: CENTER_GRAY });
         grid(bx, oy, cw, cl, cg.ac, cg.dn);
         d.rect(bx, oy, bw, bh, { stroke: 0.7 });
       }
@@ -2796,7 +2972,9 @@ var PDFOUT = (function () {
         while (fs > 5 && d.measure(lab, { size: fs }) > cwp - 3) fs -= 0.5;
         if (fs >= 5 && d.measure(lab, { size: fs }) <= cwp - 2 && chp >= fs + 4) T(lab, ox + cwp / 2, oy + chp / 2 + fs * 0.35, { size: fs, align: 'c' });
       }
-      if (sp.unused > 0) d.hatch(ox + (sp.Po - sp.unused) * sp.across * k, oy + (sp.n - 1) * sp.along * k, sp.unused * sp.across * k, sp.along * k, { gap: HG, w: 0.35 });
+      const nq = sp.quarters || 1, qcols = sp.qcols || sp.Po, qw = qcols * sp.across;
+      if (sp.unused > 0) for (let q = 0; q < nq; q++) d.hatch(ox + (q * qcols + qcols - sp.unused) * sp.across * k, oy + (sp.n - 1) * sp.along * k, sp.unused * sp.across * k, sp.along * k, { gap: HG, w: 0.35 });
+      for (let q = 1; q < nq; q++) d.line(ox + q * qw * k, oy, ox + q * qw * k, oy + gh * k, { w: 1.1, dash: [3, 1.5] });
       d.rect(ox, oy, Wp, Hp, { stroke: 0.9 });
       // dimensions: roll width and its parts across the top, pull length down the left
       const tk = 2.2, hseg = (xa, xb, ly, txt, bold) => {
@@ -2805,23 +2983,24 @@ var PDFOUT = (function () {
         d.line(ox + xb * k, oy + ly - tk, ox + xb * k, oy + ly + tk, { w: 0.5 });
         if (txt && (bold || (xb - xa) * k >= d.measure(txt, { size: 6.5 }) + 3)) T(txt, ox + (xa + xb) / 2 * k, oy + ly - 2.6, { size: bold ? 7 : 6.5, font: bold ? 'B' : 'R', align: 'c' });
       };
-      hseg(0, gw, -8, F(gw) + '"');
+      if (nq > 1) for (let q = 0; q < nq; q++) hseg(q * qw, (q + 1) * qw, -8, F(qw) + '"');
+      else hseg(0, gw, -8, F(gw) + '"');
       if (fw > 0.01) hseg(gw, U, -8, F(fw) + '"');
       if (Rw - U > 0.01) hseg(U, Rw, -8, '');
-      hseg(0, Rw, -19, `${F(Rw)}" roll (${F(U)}" usable)`, true);
+      hseg(0, Rw, -19, cx.sheet ? `${F(Rw)}" × ${F(L)}" sheet` : `${F(Rw)}" roll (${F(U)}" usable)`, true);
       const vseg = (ya, yb, lx) => {
         d.line(ox + lx, oy + ya * k, ox + lx, oy + yb * k, { w: 0.5 });
         d.line(ox + lx - tk, oy + ya * k, ox + lx + tk, oy + ya * k, { w: 0.5 });
         d.line(ox + lx - tk, oy + yb * k, ox + lx + tk, oy + yb * k, { w: 0.5 });
       };
       vseg(0, L, -9);
-      T(`${F(L)}" pull`, ox - 12, oy + Hp / 2, { size: 7, font: 'B', rot: 90, align: 'c' });
+      T(`${F(L)}" ${cx.sheet ? 'sheet' : 'pull'}`, ox - 12, oy + Hp / 2, { size: 7, font: 'B', rot: 90, align: 'c' });
       if (gh < L - 0.01) vseg(0, gh, -4);
       return padT + Hp + 4;
     };
     const swatch = (cls, x, yy) => {
       d.rect(x, yy, 9, 6, { stroke: 0.6, fill: true });
-      if (cls === 'ct') d.hatch(x, yy, 9, 6, { dir: '|', gap: 2, w: 0.3 });
+      if (cls === 'ct') d.rect(x, yy, 9, 6, { stroke: 0.6, fill: CENTER_GRAY });
       else if (cls === 'hatch') d.hatch(x, yy, 9, 6, { gap: 2, w: 0.35 });
     };
     const layPDF = (m, x, yy, w) => {
@@ -2899,14 +3078,23 @@ var PDFOUT = (function () {
         d.rect(x, yy, w, h, { stroke: 1.2 });
         return h;
       }
-      const h = kv(x + 11, yy + 3, w - 11, pr.rows, { size: 9.5, lw: 112 }) + 4;
-      d.line(x + 1.5, yy, x + 1.5, yy + h, { w: 2.6 });
-      return h;
+      // the pullers' box: black title bar, light gray body, heavy outline, bigger type
+      const PAD = 8, HB = 16;
+      const labW = Math.max(0, ...pr.rows.map((r) => d.measure(r[0], { size: 10.5, font: 'B' })));
+      const o = { size: 10.5, lw: Math.min(Math.max(96, Math.ceil(labW) + 9), 134) };
+      const bodyH = kvH(w - 2 * PAD, pr.rows, o) + 2 * PAD - 1.4;
+      const total = HB + bodyH;
+      d.rect(x, yy, w, total, { stroke: 1.6, fill: BOX_GRAY });
+      d.rect(x, yy, w, HB, { stroke: 1.6, fill: 0 });
+      T(pr.title || 'PULL', x + PAD, yy + 11.6, { size: 10.5, font: 'B', color: 1 });
+      kv(x + PAD, yy + HB + PAD - 1, w - 2 * PAD, pr.rows, o);
+      return total;
     };
     const leftItem = (p, x, yy, w) => {
       let h = 0;
       const extra = [];
       if (p.dt) extra.push([p.dtLabel || 'DT', `${F(p.dt[0])} X ${F(p.dt[1])}`]);
+      if (p.dt && !p.stock && R.oversize > 0) extra.push(['First Cut', `${F(p.dt[0] + R.oversize, 3)} X ${F(p.dt[1] + R.oversize, 3)}`]);
       const c = p.plan && (p.plan.useSplit && p.plan.split ? p.plan.split : p.plan.chosen);
       if (c) extra.push(['Cut Orientation', c.orient === 'rotated' ? 'Rotated' : 'Standard']);
       extra.push(['Viscore', p.viscore ? 'Yes' : 'No']);
@@ -2935,7 +3123,7 @@ var PDFOUT = (function () {
     };
     const cornerBlock = (c, g) => (yy) => {
       const h = itemHead('Corners', c.posLabel, '4 per panel', yy);
-      const info = [['Corners Needed:', `${num(c.qty)} (4 per panel)`], ['Corner Size:', c.size], ['Viscore:', c.viscore ? 'Yes' : 'No (corner machine)']];
+      const info = [['Corners Needed:', `${num(c.qty)} (4 per panel)`], ['Corner Size:', c.size + (c.plan.custom ? ` (${F(c.plan.per, 2)} per sheet)` : '')], ['Viscore:', c.viscore ? 'Yes' : 'No']];
       const kh = kv(ML, yy + h, LW, info, { lw: 92 }) + 6;
       return h + Math.max(kh + pullPDF(cornerPullRows(c), ML, yy + h + kh, LW), layPDF(cornerModel(c, g), RX, yy + h, RW)) + 12;
     };
@@ -2943,27 +3131,40 @@ var PDFOUT = (function () {
     /* ---- page 1: the job, the material to pull, boards, notes ---- */
     section('Bindery Calculations', jobTag ? '- ' + jobTag : '', false);
     const w1 = 262, x2 = ML + 282, w2 = CW - 282;
+    const pulledGroups = R.groups.filter((g) => !g.allStock);
     place((yy) => {
-      const rows = R.groups.map((g) => [g.name + (g.pattern ? ' (pattern)' : '') + (g.vendor && g.vendor.meters ? `\n${BC.meters(g.inches).toFixed(2)} m - KFL orders in meters` : ''), num(g.pulls), F(g.inches, 1), yd(g.inches)]);
-      const h2 = sec('Material', x2, yy, w2) + tbl(x2, yy + 17, w2, [{ h: 'Material' }, { h: 'Pulls', w: 34, a: 'r' }, { h: 'Inches', w: 46, a: 'r' }, { h: 'Yards', w: 44, a: 'r', b: true }], rows);
+      const rows = pulledGroups.map((g) => [g.name + (g.pattern ? ' (pattern)' : '') + (g.sheeted ? `\n${num(g.sheets)} ${s1(g.sheets, 'sheet', 'sheets')} of ${F(g.sheet.w)} × ${F(g.sheet.l)} (sheeted, not a roll)` : '') + (g.vendor && g.vendor.meters ? `\n${BC.meters(g.inches).toFixed(2)} m - KFL orders in meters` : ''),
+        g.sheeted ? '-' : num(g.pulls), g.sheeted ? '-' : F(g.inches, 1), g.sheeted ? '-' : yd(g.inches)]);
+      if (!rows.length) rows.push(['Nothing is pulled for this job. Everything comes from stock.', '', '', '']);
+      const h2 = sec('Material to pull', x2, yy, w2) + tbl(x2, yy + 17, w2, [{ h: 'Material' }, { h: 'Pulls', w: 34, a: 'r' }, { h: 'Inches', w: 46, a: 'r' }, { h: 'Yards', w: 44, a: 'r', b: true }], rows);
       return Math.max(jobFull(ML, yy, w1), h2) + 6;
     });
+    const stockRows = [];
+    R.groups.forEach((g) => {
+      g.items.forEach((p) => { if (p.stock) stockRows.push([p.title + (p.posLabel ? ` (${p.posLabel})` : ''), p.mat, num(p.qty), p.dt ? `${p.dtLabel || 'DT'} ${F(p.dt[0])} × ${F(p.dt[1])}` : `${F(p.w)} × ${F(p.l)}`]); });
+      g.corners.forEach((c) => { if (c.stock) stockRows.push(['Corners' + (c.posLabel ? ` (${c.posLabel})` : ''), c.mat, num(c.qty), `${c.size}, ${c.viscore ? 'viscored' : 'not viscored'}`]); });
+    });
+    if (stockRows.length) place((yy) => sec('From stock (not pulled for this job)', ML, yy, CW) + tbl(ML, yy + 17, CW, [{ h: 'Item', w: 190 }, { h: 'Material', w: 110 }, { h: 'Qty', w: 50, a: 'r' }, { h: 'Details' }], stockRows) + 6);
     if (R.boards.length) {
-      place((yy) => sec('Boards & DT', ML, yy, CW) + tbl(ML, yy + 17, CW, [{ h: 'Board', w: 190 }, { h: 'Size', w: 100 }, { h: 'Qty', w: 50, a: 'r' }, { h: 'For' }],
-        R.boards.map((b) => [b.mat, `${F(b.w)} × ${F(b.l)}`, num(b.qty), b.pos])) + 6);
+      place((yy) => sec('Boards & DT', ML, yy, CW) + tbl(ML, yy + 17, CW, [{ h: 'Board', w: 110 }, { h: 'Final size', w: 78 }, { h: 'First cut', w: 78 }, { h: 'Qty', w: 44, a: 'r' }, { h: 'For' }, { h: 'Source', w: 66 }],
+        R.boards.map((b) => [b.mat, `${F(b.w)} × ${F(b.l)}`, b.dt && !b.stock && b.first ? `${F(b.first[0], 3)} × ${F(b.first[1], 3)}` : '-', num(b.qty), b.pos, !b.dt ? 'Cut' : b.stock ? 'From stock' : 'Cut for job'])) + 6);
     }
     const msgs = R.warnings.filter((w) => w.level !== 'note').map((w) => w.text).concat(R.notes);
     if (msgs.length) {
       place((yy) => { let h = sec('Notes', ML, yy, CW); msgs.forEach((t) => { T('•', ML + 2, yy + h + 8, { size: 9 }); h += para(t, ML + 12, yy + h, CW - 12, { size: 9 }) + 2.5; }); return h + 4; });
     }
     if (j.notes) place((yy) => sec('Special Instructions', ML, yy, CW) + para(j.notes, ML, yy + 17, CW, { size: 9.5 }) + 8);
-    place((yy) => 6 + para(`Pull length = pieces down × piece + ${F(S.pullTrim)}", rounded up to ${S.roundStep > 0 ? F(S.roundStep) + '"' : 'exact'}; usable roll = roll - ${F(S.edgeTrim)}"; viscored pulls up to ${F(S.viscoreMax)}". Figured with the CMP Bindery Calculator.`, ML, yy + 6, CW, { size: 7.5, font: 'I' }));
+    place((yy) => 6 + para(`Pull length = pieces down × piece + ${F(S.pullTrim)}", rounded up to ${S.roundStep > 0 ? F(S.roundStep) + '"' : 'exact'}; usable roll = roll - ${F(S.edgeTrim)}" (${F(S.edgeTrim / 2, 3)}" off each factory edge); viscored pulls are the stocked Viscore sizes (${BC.viscoreSizes(S).map((n) => F(n)).join(', ')}).${R.oversize > 0 ? ` Lexide and DT first cuts run ${F(R.oversize, 3)}" oversize overall (added to the width and to the height), then the stack is trimmed to the final size.` : ''} Figured with the CMP Bindery Calculator.`, ML, yy + 6, CW, { size: 7.5, font: 'I' }));
 
-    /* ---- one section per material ---- */
+    /* ---- one section per material: every material gets its own page, stock ones too (marked "from stock") ---- */
     R.groups.forEach((g) => {
       section(g.name, jobTag ? '- ' + jobTag : '', g.pattern);
       place((yy) => jobCompact(yy));
-      place((yy) => para(`Roll: ${F(g.roll)}" (${F(g.roll - S.edgeTrim)}" usable)  ·  Material for this job: ${F(g.inches, 1)}" = ${yd(g.inches)} yds${g.vendor && g.vendor.meters ? ` = ${BC.meters(g.inches).toFixed(2)} m` : ''}`, ML, yy, CW, { size: 10, font: 'B' }) + 8);
+      place((yy) => para(g.allStock
+        ? 'FROM STOCK  ·  Production makes this ahead of time. Nothing is pulled for this job.'
+        : g.sheeted
+        ? `Sheets: ${F(g.sheet.w)}" × ${F(g.sheet.l)}" (not a roll)  ·  Material for this job: ${num(g.sheets)} ${s1(g.sheets, 'sheet', 'sheets')}`
+        : `Roll: ${F(g.roll)}" (${F(g.usable)}" usable)  ·  Material for this job: ${F(g.inches, 1)}" = ${yd(g.inches)} yds${g.vendor && g.vendor.meters ? ` = ${BC.meters(g.inches).toFixed(2)} m` : ''}`, ML, yy, CW, { size: 10, font: 'B' }) + 8);
       g.items.forEach((p) => place(itemBlock(p, g)));
       g.corners.forEach((c) => { if (c.plan && c.plan.per > 0) place(cornerBlock(c, g)); });
     });
@@ -3057,7 +3258,7 @@ var PDFOUT = (function () {
     $('#libList').innerHTML = rows.length ? rows.join('') : `<div class="lib-empty">${lib.length ? 'No saved figures match that search.' : 'No saved figures yet. Figure a job and hit Save. Reuse a saved figure for pull plates, distros and master tickets: same build, new job # and quantity.'}</div>`;
   }
   function refreshMatList() {
-    const names = new Set(['Lexide - Black']);
+    const names = new Set([S.lexideName, S.cornerName].filter(Boolean));
     getLib().forEach((en) => figMats(en.figure || {}).forEach((m) => names.add(m)));
     figMats(fig).forEach((m) => names.add(m));
     $('#matList').innerHTML = Array.from(names).sort().map((m) => `<option value="${esc(m)}"></option>`).join('');
@@ -3065,7 +3266,8 @@ var PDFOUT = (function () {
   function newId() { return 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function cleanOverrides() {
     const R = BC.compute(fig, S), keys = new Set();
-    R.groups.forEach((g) => { g.items.forEach((p) => keys.add(p.key)); g.corners.forEach((c) => keys.add(c.key)); });
+    R.groups.forEach((g) => { g.items.forEach((p) => { keys.add(p.key); keys.add(p.jobKey); }); g.corners.forEach((c) => { keys.add(c.key); keys.add(c.jobKey); }); });
+    R.boards.forEach((b) => keys.add(b.jobKey || b.key));
     Object.keys(fig.overrides || {}).forEach((k) => { if (!keys.has(k)) delete fig.overrides[k]; });
   }
   function saveFigure() {
@@ -3148,10 +3350,11 @@ var PDFOUT = (function () {
   /* ---------------- settings ---------------- */
   function renderSettings() {
     const how = `<div class="how"><h3>How the calculator figures a pull</h3><ol>
-      <li>Usable width = roll − ${F(S.edgeTrim)}" (54" roll → ${F(54 - S.edgeTrim)}"). Pieces across = usable ÷ piece width, rounded down.</li>
-      <li>Pull length = pieces down × piece length + ${F(S.pullTrim)}", rounded up to the ${S.roundStep > 0 ? F(S.roundStep) + '"' : 'exact length'}. Allowed: ${F(S.minPull)}"–${F(S.maxPull)}", viscored pulls ${F(S.viscoreMax)}" max.</li>
+      <li>Usable width = roll − ${F(S.edgeTrim)}" (${F(S.edgeTrim / 2, 3)}" comes off each factory edge, so a 54" roll → ${F(54 - S.edgeTrim)}"). Pieces across = usable ÷ piece width, rounded down.</li>
+      <li>Pull length = pieces down × piece length + ${F(S.pullTrim)}", rounded up to the ${S.roundStep > 0 ? F(S.roundStep) + '"' : 'exact length'}. Allowed: ${F(S.minPull)}"–${F(S.maxPull)}", viscored pulls use the stocked Viscore sizes (${BC.viscoreSizes(S).map((n) => F(n)).join(', ')}).</li>
       <li>Pulls = pieces needed ÷ pieces per pull, rounded up. Every pull length and both cutting directions are tried (only the standard direction for pattern sensitive material). Least material wins; ties go to the standard direction, then fewer pulls.</li>
       <li>Books = quantity + overs. Centers are board height − ${F(S.centerInset)}" long and ${F(S.centerWidth)}" wide (woodshop: 2 × reveal + gap). When the cover falloff is at least center width + ${F(S.falloffMargin)}" and the center is the same material as the cover, centers come out of the falloff. Every cover pull is compared with and without the falloff, and the plan that uses the least material wins.</li>
+      <li>Lexide and DT are cut for each job. The first cuts run ${F(S.oversize, 3)}" oversize overall, added to the width and to the height (each job can switch between 1/8" and 1/4"), then a second stack is trimmed to the true size. Standard black corners come from stock; pulled corners are a 21" pull quartered into 13.25" × 21" sheets at ${F(S.cornerPerSheetViscore)} (viscored) or ${F(S.cornerPerSheetPlain)} (not viscored) per sheet.</li>
       <li>Cover, interior, liner, tab, pocket and screwpost sizes follow the 2024 Bindery Calculator Mathematics doc. Every figure stays editable, and the "Other ways to pull this" list lets a figurer pick a different pull.</li></ol></div>`;
     const groups = BC.SETTING_GROUPS.map((g) => `<div class="set-grp"><h3>${g.title}</h3><div class="set-list">${g.items.map((it) => {
       const [key, label, unit, help] = it;
@@ -3159,8 +3362,10 @@ var PDFOUT = (function () {
       const changed = String(val) !== String(def);
       const control = unit === 'bool'
         ? `<label class="chk" style="justify-self:end"><input type="checkbox" data-setting="${key}"${val ? ' checked' : ''}></label>`
-        : `<input class="in" data-setting="${key}" value="${esc(val)}" inputmode="decimal" aria-label="${esc(label)}">`;
-      return `<div class="set${changed ? ' changed' : ''}"><div class="nm">${esc(label)}${unit && unit !== 'bool' ? ` <span class="hint">(${unit})</span>` : ''}${help ? `<small>${esc(help)}</small>` : ''}</div>${control}</div>`;
+        : unit === 'text'
+          ? `<input class="in" data-setting="${key}" data-text="1" value="${esc(val)}" aria-label="${esc(label)}">`
+          : `<input class="in" data-setting="${key}" value="${esc(val)}" inputmode="decimal" aria-label="${esc(label)}">`;
+      return `<div class="set${changed ? ' changed' : ''}"><div class="nm">${esc(label)}${unit && unit !== 'bool' && unit !== 'text' ? ` <span class="hint">(${unit})</span>` : ''}${help ? `<small>${esc(help)}</small>` : ''}</div>${control}</div>`;
     }).join('')}</div></div>`).join('');
     $('#setBody').innerHTML = how + groups;
   }
@@ -3170,8 +3375,13 @@ var PDFOUT = (function () {
     $$('#setBody [data-setting]').forEach((el) => {
       const k = el.dataset.setting;
       if (el.type === 'checkbox') { next[k] = el.checked; return; }
+      if (el.dataset.text) {
+        const t = el.value.trim();
+        if (!t) { el.classList.add('bad'); bad++; return; }
+        el.classList.remove('bad'); next[k] = t; return;
+      }
       const v = BC.parseLen(el.value);
-      const zeroOK = ['roundStep', 'splitMinSave', 'defaultOvers', 'edgeTrim', 'pullTrim', 'falloffMargin', 'dtMargin'].includes(k);
+      const zeroOK = ['roundStep', 'splitMinSave', 'defaultOvers', 'edgeTrim', 'pullTrim', 'falloffMargin', 'dtMargin', 'lexideSheetTrim'].includes(k);
       if (!isFinite(v) || v < 0 || (!zeroOK && v === 0)) { el.classList.add('bad'); bad++; return; }
       el.classList.remove('bad');
       next[k] = v;
@@ -3317,8 +3527,14 @@ var PDFOUT = (function () {
     const act = b.dataset.act, key = b.dataset.key;
     fig.overrides = fig.overrides || {};
     if (act === 'pick') {
-      if (b.dataset.best) delete fig.overrides[key];
-      else fig.overrides[key] = { orient: b.dataset.orient, n: +b.dataset.n };
+      const cur = Object.assign({}, fig.overrides[key]);
+      if (b.dataset.best) { delete cur.orient; delete cur.n; } else { cur.orient = b.dataset.orient; cur.n = +b.dataset.n; }
+      if (Object.keys(cur).length) fig.overrides[key] = cur; else delete fig.overrides[key];
+      changed(false);
+    } else if (act === 'jobpull') {
+      const cur = Object.assign({}, fig.overrides[key]);
+      if (cur.job) delete cur.job; else cur.job = true;
+      if (Object.keys(cur).length) fig.overrides[key] = cur; else delete fig.overrides[key];
       changed(false);
     } else if (act === 'split') {
       const cur = fig.overrides[key] || {};
