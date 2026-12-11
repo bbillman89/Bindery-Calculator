@@ -372,6 +372,12 @@ dialog::backdrop { background: rgba(20,20,18,.45); }
   body::before { content: "Use the Pull sheets (PDF) button, then print the PDF. Letter size, black and white."; display: block; font: 12pt/1.4 sans-serif; padding: 1in; }
 }
 
+/* per-panel board specs and binding types */
+.pnl { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px; display: grid; gap: 10px; background: var(--soft); }
+.pnl-h { font-weight: 600; color: var(--ink); }
+.pnl-h small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.chks { display: grid; gap: 8px; }
+
 </style>
 </head>
 <body>
@@ -476,7 +482,14 @@ var BC = (function () {
     falloffMargin: 1,       // falloff must be ≥ center width + 1 (3" → 4")
     suggestSplits: true,    // offer "x @ long + 1 @ short" pulls
     splitMinSave: 6,        // …only when it saves at least this many inches
-    panelInset: 0.5,        // interior panel = board − 0.5
+    // offsets per side by binding type: board = insert + 2 × offset, so an interior panel defaults to board − 2 × offset.
+    // A job uses the largest vertical and the largest horizontal offset among its binding types. Rings, screwpost and cord are
+    // starting values from the process design team: confirm them with production.
+    offIntV: 0.25, offIntH: 0.25,         // interior boards (corners, tabs, panels)
+    offSlideV: 0.25, offSlideH: 0.25,     // slide pocket
+    offRingsV: 0.25, offRingsH: 0.375,    // rings
+    offScrewV: 0.25, offScrewH: 0.375,    // screwpost
+    offCordV: 0.5, offCordH: 0.25,        // cord
     interiorWrap: 0.75,     // interior wrap (ε)
     dtMargin: 0.0625,       // DT board = panel + 1/16
     tabSize: 0.75,
@@ -491,6 +504,10 @@ var BC = (function () {
     cornerSheetsPerPull: 4, // and are quartered: 53" usable / 4 = 13.25" x 21" sheets
     cornerPerSheetViscore: 43, // corners from one 13.25" x 21" sheet when viscored
     cornerPerSheetPlain: 34,   // corners from one 13.25" x 21" sheet when not viscored
+    cornerPerSheetLarge: 27,   // large corners: same 13.25" x 21" sheet and 21" pull (4 sheets = 108 per pull)
+    cornerPerSheetSmall: 30,   // small corners: 13.25" x 9.75" sheets, so 4 sheets = 120 per pull
+    cornerPullLenSmall: 10,    // small corners are pulled at this length
+    cornerSheetLenSmall: 9.75, // and each sheet is cut to this length (the rest is trim)
     oversize: 0.25,         // first cuts of Lexide and DT run this much oversized overall (added to the width and to the height), then are trimmed to size (per-job switch: .125 or .25)
     stockLexide: false,     // black Lexide interior panels are cut for each job (switch on if production ever stocks them)
     lexideName: 'Lexide - Black',
@@ -529,7 +546,6 @@ var BC = (function () {
       ['defaultOvers', 'Default overs', 'books']
     ]},
     { title: 'Interiors', items: [
-      ['panelInset', 'Panel = board −', 'in'],
       ['interiorWrap', 'Interior wrap', 'in'],
       ['dtMargin', 'DT margin', 'in', 'DT board = panel + this (1/16").'],
       ['tabSize', 'Tab size', 'in'],
@@ -541,11 +557,27 @@ var BC = (function () {
       ['linerInset', 'Liner = board −', 'in'],
       ['linerOverlap', '¾ liner reach past gap', 'in']
     ]},
+    { title: 'Board offsets by binding type (per side)', items: [
+      ['offIntV', 'Interior boards, vertical', 'in', 'Board = insert + 2 × offset. An interior panel defaults to the board − 2 × offset. A job uses the largest offset among the binding types it checks.'],
+      ['offIntH', 'Interior boards, horizontal', 'in'],
+      ['offSlideV', 'Slide pocket, vertical', 'in'],
+      ['offSlideH', 'Slide pocket, horizontal', 'in'],
+      ['offRingsV', 'Rings, vertical', 'in', 'Rings, screwpost and cord start from the process design team\'s numbers. Confirm with production.'],
+      ['offRingsH', 'Rings, horizontal', 'in'],
+      ['offScrewV', 'Screwpost, vertical', 'in'],
+      ['offScrewH', 'Screwpost, horizontal', 'in'],
+      ['offCordV', 'Cord, vertical', 'in'],
+      ['offCordH', 'Cord, horizontal', 'in']
+    ]},
     { title: 'Corners', items: [
       ['cornerPullLen', 'Corner pull length', 'in', 'Corner pulls are always this long.'],
       ['cornerSheetsPerPull', 'Sheets a corner pull is cut into', 'pcs', '4 sheets: a 53" usable roll gives 13.25" x 21" sheets.'],
       ['cornerPerSheetViscore', 'Corners per sheet, viscored', 'pcs', 'From one 13.25" x 21" sheet (a quarter of a pull).'],
-      ['cornerPerSheetPlain', 'Corners per sheet, not viscored', 'pcs', 'From one 13.25" x 21" sheet (a quarter of a pull).']
+      ['cornerPerSheetPlain', 'Corners per sheet, not viscored', 'pcs', 'From one 13.25" x 21" sheet (a quarter of a pull).'],
+      ['cornerPerSheetLarge', 'Large corners per sheet', 'pcs', 'Same 13.25" x 21" sheet and 21" pull as standard. 4 sheets = 108 per pull.'],
+      ['cornerPerSheetSmall', 'Small corners per sheet', 'pcs', 'From one small sheet (13.25" x 9.75"). 4 sheets = 120 per pull.'],
+      ['cornerPullLenSmall', 'Small corner pull length', 'in', 'Small corners are pulled at this length.'],
+      ['cornerSheetLenSmall', 'Small corner sheet length', 'in', 'Each small sheet is cut to this length from the pull.']
     ]},
     { title: 'Prepared stock and sheets', items: [
       ['oversize', 'First-cut oversize (overall)', 'in', 'Lexide and DT first cuts are this much larger overall: it is added to the width and to the height once, not to each side. A second stack is then trimmed to the true size. Each job can switch between .125" and .25".'],
@@ -613,7 +645,7 @@ var BC = (function () {
     return {
       type: 'panel', build: 'wrapped', w: '', l: '', removeDt: false,
       material: '', pattern: false, viscore: false, carriers: '',
-      cornerMaterial: '', cornerPattern: false, cornerViscore: true, cornerYield: '', cornerSize: 'Standard',
+      cornerMaterial: '', cornerViscore: true, cornerYield: '', cornerSize: 'Standard',
       tabSize: '', tabOrient: 'horizontal', tabMaterial: '', tabPattern: false,
       pocketH: '', pocketMaterial: '', pocketPattern: false, cc: false,
       slideOpen: 'side'
@@ -627,7 +659,8 @@ var BC = (function () {
       qty: '', overs: S.defaultOvers ? String(S.defaultOvers) : '',
       ext: {
         panelType: '2', boardType: 'davey', caliper: '.120', woodScope: 'front',
-        boardW: '', boardL: '', wrap: '', reveal: '', gap1: '', gap2: '',
+        boardW: '', boardL: '', insertW: '', insertL: '', panels: {}, bind: { interiorBoards: true, slidePocket: false, rings: false, screwpost: false, cord: false },
+        wrap: '', reveal: '', gap1: '', gap2: '',
         material: '', pattern: false, viscore: false, roll: ''
       },
       spine: {
@@ -664,12 +697,69 @@ var BC = (function () {
     return [{ key: 'leftFlap', label: 'Left Flap', frac: 0.5 }, { key: 'back', label: 'Back Panel', frac: 1 }, { key: 'rightFlap', label: 'Right Flap', frac: 0.5 }];
   }
   function canUniform(pt) { return pt === '2' || pt === '3'; }
+  /* ---------- binding types and offsets ---------- */
+  var BIND_TYPES = [
+    ['interiorBoards', 'Interior boards', 'offInt'], ['slidePocket', 'Slide pocket', 'offSlide'],
+    ['rings', 'Rings', 'offRings'], ['screwpost', 'Screwpost', 'offScrew'], ['cord', 'Cord', 'offCord']
+  ];
+  // Largest vertical and horizontal offset (per side) among the job's binding types. Interior boards count unless switched off,
+  // and a job with none checked falls back to interior boards, so a plain job keeps the 0.5" total inset.
+  function offsetsFor(e, S) {
+    var b = (e && e.bind) || {}, v = 0, h = 0, any = false;
+    BIND_TYPES.forEach(function (t) {
+      var on = t[0] === 'interiorBoards' ? b[t[0]] !== false : !!b[t[0]];
+      if (!on) return;
+      any = true; v = Math.max(v, numOr(S[t[2] + 'V'], 0)); h = Math.max(h, numOr(S[t[2] + 'H'], 0));
+    });
+    if (!any) { v = numOr(S.offIntV, 0.25); h = numOr(S.offIntH, 0.25); }
+    return { v: v, h: h, w: 2 * h, l: 2 * v };
+  }
+
+  /* ---------- per-panel board specs ---------- */
+  // Each panel position can have its own core (davey, plastic, woodshop), board size and woodshop reveal. A blank field follows the job's board.
+  // e.panels = { left: {core, w, l, reveal}, ... }; the job-level board type / woodshop preset set the defaults.
+  function woodDefault(e) {
+    var s = woodScope(e), pt = e.panelType, m = {};
+    if (pt === '1') m.single = true;
+    if (pt === '2') { m.left = true; if (s === 'frontBack') m.right = true; }
+    if (pt === '3') { m.left = true; if (s === 'all') { m.middle = true; m.right = true; } }
+    if (pt === 'gate') { m.leftFlap = true; m.rightFlap = true; if (s === 'frontsBack') m.back = true; }
+    return m;
+  }
+  function panelOver(e, key) { var o = e && e.panels && e.panels[key]; return o && typeof o === 'object' ? o : null; }
+  function coreFor(e, key) {
+    var o = panelOver(e, key);
+    if (o && (o.core === 'davey' || o.core === 'plastic' || o.core === 'woodshop')) return o.core;
+    if (e.boardType === 'woodshop') return woodDefault(e)[key] ? 'woodshop' : 'davey';
+    return e.boardType === 'plastic' ? 'plastic' : 'davey';
+  }
+  // any panel with its own board size → {key: {W, L}} (0 = same as the main board), else null. A 1-panel cover has nothing to override.
+  function altFor(e) {
+    if (!e || e.panelType === '1') return null;
+    var out = null;
+    positionsFor(e.panelType).forEach(function (p) {
+      var o = panelOver(e, p.key); if (!o) return;
+      var aW = parseLen(o.w), aL = parseLen(o.l);
+      if (aW > 0 || aL > 0) { out = out || {}; out[p.key] = { W: aW > 0 ? aW : 0, L: aL > 0 ? aL : 0 }; }
+    });
+    return out;
+  }
+  // board size of one panel position: width follows the position's share of the main board, unless that panel has its own size
+  function panelSize(v, pos) {
+    var w = v.W * pos.frac, l = v.L, o = v.alt && v.alt[pos.key];
+    if (o) { if (o.W > 0) w = o.W; if (o.L > 0) l = o.L; }
+    return { w: w, l: l };
+  }
+  // does any panel really differ from the standard share of the main board?
+  function altDiffers(v, e) {
+    return positionsFor(e.panelType).some(function (p) { var z = panelSize(v, p); return Math.abs(z.w - v.W * p.frac) > 1e-6 || Math.abs(z.l - v.L) > 1e-6; });
+  }
 
   // Which interior cards are active, and which panel positions each covers
   function activeCards(fig) {
     var pt = fig.ext.panelType, pos = positionsFor(pt), cards = fig.int.cards || {};
     if (!fig.int.enabled) return [];
-    if (pt === '1' || (canUniform(pt) && fig.int.uniform)) {
+    if (pt === '1' || (canUniform(pt) && fig.int.uniform && !altFor(fig.ext))) {   // a different-size panel needs its own interior card
       return [{ id: 'all', card: cards.all || newCard(), positions: pos, mode: pt === '1' ? 'single' : 'uniform' }];
     }
     return pos.map(function (p) { return { id: p.key, card: cards[p.key] || cards.all || newCard(), positions: [p], mode: 'mixed' }; });
@@ -691,9 +781,12 @@ var BC = (function () {
   function effective(fig, S) {
     var e = fig.ext, sp = fig.spine;
     var padded = e.boardType === 'davey' && e.caliper === 'padded';
-    var wood = e.boardType === 'woodshop';
+    var off = offsetsFor(e, S);
+    var bw = parseLen(e.boardW), bl = parseLen(e.boardL), iw = parseLen(e.insertW), il = parseLen(e.insertL);
+    if (!(bw > 0) && iw > 0) bw = iw + off.w;     // board = insert + 2 × offset until a board size is typed
+    if (!(bl > 0) && il > 0) bl = il + off.l;
     var v = {
-      W: parseLen(e.boardW), L: parseLen(e.boardL),
+      W: bw, L: bl, off: off,
       wrap: numOr(e.wrap, padded ? S.paddedWrap : S.wrap),
       reveal: numOr(e.reveal, S.reveal),
       gap1: numOr(e.gap1, S.gap),
@@ -701,14 +794,24 @@ var BC = (function () {
       roll: numOr(e.roll, S.rollWidth),
       centerInset: numOr(sp.inset, S.centerInset),
       centerWidthCustom: parseLen(sp.width),
-      wood: wood, padded: padded,
+      padded: padded,
       coverMat: (e.material || '').trim() || 'Cover material',
-      coverMatEntered: !!(e.material || '').trim(),
-      coverViscore: wood ? true : !!e.viscore,
-      scope: wood ? woodScope(e) : null
+      coverMatEntered: !!(e.material || '').trim()
     };
+    v.alt = altFor(e);
+    v.pp = {};
+    positionsFor(e.panelType).forEach(function (p) {
+      var core = coreFor(e, p.key), o = panelOver(e, p.key), z = panelSize(v, p);
+      v.pp[p.key] = { key: p.key, label: p.label, frac: p.frac, core: core, wood: core === 'woodshop', w: z.w, l: z.l, reveal: o && parseLen(o.reveal) > 0 ? parseLen(o.reveal) : v.reveal };
+    });
+    v.wood = Object.keys(v.pp).some(function (k) { return v.pp[k].wood; });   // any woodshop panel
+    v.scope = e.boardType === 'woodshop' ? woodScope(e) : null;
+    v.coverViscore = v.wood ? true : !!e.viscore;
+    v.Lmax = Object.keys(v.pp).reduce(function (m, k) { return Math.max(m, v.pp[k].l); }, v.L);   // cover length, centers and screwposts follow the tallest board
     return v;
   }
+
+
 
   /* ---------- pull optimizer ---------- */
   // Stocked Viscore lengths from Settings, smallest first
@@ -914,14 +1017,21 @@ var BC = (function () {
     return { stock: true, cands: [], chosen: null, best: null, split: null, useSplit: false, error: null, overridden: false };
   }
 
-  /* ---------- corners: always a 21" pull, quartered into 13.25" x 21" sheets ---------- */
-  // o: {S, viscore, roll, perSheet (custom yield per sheet, or 0)}. Viscored sheets give more corners than plain ones.
+  /* ---------- corners: a 21" pull quartered into 13.25" x 21" sheets (small corners: 10" pull, 13.25" x 9.75" sheets) ---------- */
+  // o: {S, viscore, roll, size ('Standard' | 'Large' | 'Small'), perSheet (custom yield per sheet, or 0)}.
+  // Standard corners: viscored sheets give more than plain ones. Large and small are fixed yields per sheet.
+  function cornerSpec(S, size, viscore) {
+    var k = nameKey(size || 'Standard');
+    if (k === 'large') return { size: 'Large', per: S.cornerPerSheetLarge, pullLen: S.cornerPullLen, sheetLen: S.cornerPullLen };
+    if (k === 'small') return { size: 'Small', per: S.cornerPerSheetSmall, pullLen: S.cornerPullLenSmall, sheetLen: Math.min(S.cornerSheetLenSmall, S.cornerPullLenSmall) };
+    return { size: 'Standard', per: viscore ? S.cornerPerSheetViscore : S.cornerPerSheetPlain, pullLen: S.cornerPullLen, sheetLen: S.cornerPullLen };
+  }
   function planCorners(qty, o) {
-    var S = o.S, n = Math.max(1, Math.round(S.cornerSheetsPerPull) || 4);
-    var per = o.perSheet > 0 ? o.perSheet : (o.viscore ? S.cornerPerSheetViscore : S.cornerPerSheetPlain);
+    var S = o.S, n = Math.max(1, Math.round(S.cornerSheetsPerPull) || 4), sp = cornerSpec(S, o.size, o.viscore);
+    var per = o.perSheet > 0 ? o.perSheet : sp.per;
     var sheets = Math.max(1, Math.ceil(qty / per - 1e-9)), x = Math.ceil(sheets / n - 1e-9);
-    return { mode: 'corners', viscore: !!o.viscore, per: per, perPull: per * n, n: n, sheets: sheets, cut: x * n, x: x, len: S.cornerPullLen,
-      sw: r3(((o.roll || S.rollWidth) - S.edgeTrim) / n), total: r3(x * S.cornerPullLen), pieces: sheets * per, over: sheets * per - qty,
+    return { mode: 'corners', size: sp.size, viscore: !!o.viscore, per: per, perPull: per * n, n: n, sheets: sheets, cut: x * n, x: x, len: sp.pullLen, sheetLen: sp.sheetLen,
+      sw: r3(((o.roll || S.rollWidth) - S.edgeTrim) / n), total: r3(x * sp.pullLen), pieces: sheets * per, over: sheets * per - qty,
       custom: o.perSheet > 0, split: null, useSplit: false, stock: false };
   }
 
@@ -947,28 +1057,56 @@ var BC = (function () {
   }
 
   /* ---------- cover pieces ---------- */
+  // Walk the panels left to right. A covered panel (davey or plastic) is wrapped in full and the cloth runs on through the gap.
+  // A woodshop panel stays bare except for its reveal strip at each gap, so it ends one cloth piece and starts the next.
   function coverPieces(v, e) {
-    var W = v.W, L = v.L, E = v.wrap, r = v.reveal, c1 = v.gap1, c2 = v.gap2, c = c1;
-    var LT = L + 2 * E, out = [], note = null, pt = e.panelType;
-    function mk(title, WT, rows, perBook) { out.push({ kind: 'cover', title: title, w: r3(WT), l: r3(LT), perBook: perBook, rows: rows }); }
-    function spineRows(g) { return [['Reveal', r, null], ['Center Gap', g, L], ['Reveal', r, null], ['Wrap', null, E], ['Wrap', null, E]]; }
+    var E = v.wrap, Lm = v.Lmax, LT = Lm + 2 * E, pt = e.panelType, out = [], note = null;
+    var pos = positionsFor(pt);
     if (pt === '1') {
-      if (v.wood) note = 'A 1-panel woodshop cover has no bookcloth cover piece to pull.';
-      else mk('Cover', W + 2 * E, [['Wrap', E, E], ['Board', W, L], ['Wrap', E, E]], 1);
-    } else if (pt === '2') {
-      if (!v.wood) mk('Cover', 2 * W + c + 2 * E, [['Wrap', E, E], ['Board', W, L], ['Center Gap', c, null], ['Board', W, null], ['Wrap', E, E]], 1);
-      else if (v.scope === 'frontBack') mk('Cover', 2 * r + c, spineRows(c), 1);
-      else mk('Cover', W + c + r + E, [['Reveal', r, null], ['Center Gap', c, null], ['Board', W, L], ['Wrap', E, E], ['Wrap', null, E]], 1);
-    } else if (pt === '3') {
-      if (!v.wood) mk('Cover', 3 * W + c1 + c2 + 2 * E, [['Wrap', E, E], ['Board', W, L], ['Center Gap 1', c1, null], ['Board', W, null], ['Center Gap 2', c2, null], ['Board', W, null], ['Wrap', E, E]], 1);
-      else if (v.scope === 'all') {
-        if (Math.abs(c1 - c2) < 1e-6) mk('Cover (spine pieces)', 2 * r + c1, spineRows(c1), 2);
-        else { mk('Cover — spine 1', 2 * r + c1, spineRows(c1), 1); mk('Cover — spine 2', 2 * r + c2, spineRows(c2), 1); }
-      } else mk('Cover', 2 * W + r + c1 + c2 + E, [['Reveal', r, null], ['Center Gap 1', c1, null], ['Board', W, L], ['Center Gap 2', c2, null], ['Board', W, null], ['Wrap', E, E], ['Wrap', null, E]], 1);
-    } else if (pt === 'gate') {
-      if (!v.wood) mk('Cover', 2 * (W + c + E), [['Wrap', E, E], ['Board (flap)', W / 2, L], ['Center Gap', c, null], ['Board (back)', W, null], ['Center Gap', c, null], ['Board (flap)', W / 2, null], ['Wrap', E, E]], 1);
-      else if (v.scope === 'frontsBack') mk('Cover (spine pieces)', 2 * r + c, spineRows(c), 2);
-      else mk('Cover', W + 2 * (c + r), [['Reveal', r, null], ['Center Gap', c, null], ['Board (back)', W, L], ['Center Gap', c, null], ['Reveal', r, null], ['Wrap', null, E], ['Wrap', null, E]], 1);
+      var q1 = v.pp.single;
+      if (q1.wood) note = 'A 1-panel woodshop cover has no bookcloth cover piece to pull.';
+      else out.push({ kind: 'cover', title: 'Cover', w: r3(q1.w + 2 * E), l: r3(q1.l + 2 * E), perBook: 1, rows: [['Wrap', E, E], ['Board', q1.w, q1.l], ['Wrap', E, E]] });
+      return { pieces: out, note: note };
+    }
+    var gaps = pt === '3' ? [v.gap1, v.gap2] : pt === '2' ? [v.gap1] : [v.gap1, v.gap1];
+    var gapLabel = function (i) { return pt === '3' ? 'Center Gap ' + (i + 1) : 'Center Gap'; };
+    var boardLabel = function (p) { return pt === 'gate' ? (p.key === 'back' ? 'Board (back)' : 'Board (flap)') : 'Board'; };
+    var pieces = [], cur = null;
+    function close(outerRight) { cur.outerRight = outerRight; pieces.push(cur); cur = null; }
+    pos.forEach(function (p, i) {
+      var q = v.pp[p.key], last = i === pos.length - 1;
+      if (!q.wood) {
+        if (!cur) cur = { els: [], outerLeft: i === 0 };
+        cur.els.push([boardLabel(p), q.w, 'board']);
+      } else {
+        if (i > 0) { cur.els.push(['Reveal', q.reveal, 'reveal']); close(false); }
+        if (!last) cur = { els: [['Reveal', q.reveal, 'reveal']], outerLeft: false };
+      }
+      if (!last) cur.els.push([gapLabel(i), gaps[i], 'gap']);
+    });
+    if (cur) close(true);
+    var built = pieces.map(function (pc) {
+      var rows = [], lengthPlaced = false, wrapLens = 0, width = 0;
+      if (pc.outerLeft) { rows.push(['Wrap', E, E]); wrapLens++; width += E; }
+      pc.els.forEach(function (x) {
+        var hasL = false;
+        if (!lengthPlaced && x[2] === 'board') { hasL = true; lengthPlaced = true; }
+        rows.push([x[0], x[1], hasL ? Lm : null]); width += x[1];
+      });
+      if (!lengthPlaced) { var g = rows.filter(function (r) { return /^Center Gap/.test(r[0]); })[0]; if (g) g[2] = Lm; }
+      if (pc.outerRight) { rows.push(['Wrap', E, E]); wrapLens++; width += E; }
+      for (; wrapLens < 2; wrapLens++) rows.push(['Wrap', null, E]);
+      var spine = !pc.els.some(function (x) { return x[2] === 'board'; });
+      if (spine) rows.forEach(function (r) { r[0] = r[0].replace(/^Center Gap \d$/, 'Center Gap'); });   // a spine piece is one gap, so no number
+      return { w: width, rows: rows, spine: spine };
+    });
+    var mk = function (title, pc, perBook) { out.push({ kind: 'cover', title: title, w: r3(pc.w), l: r3(LT), perBook: perBook, rows: pc.rows }); };
+    if (built.length === 1) mk('Cover', built[0], 1);
+    else {
+      var same = built.every(function (pc) { return Math.abs(pc.w - built[0].w) < 1e-6; });
+      var allSpine = built.every(function (pc) { return pc.spine; });
+      if (same) mk(allSpine ? 'Cover (spine pieces)' : 'Cover (matching pieces)', built[0], built.length);
+      else built.forEach(function (pc, i) { mk(allSpine ? 'Cover — spine ' + (i + 1) : 'Cover — piece ' + (i + 1), pc, 1); });
     }
     return { pieces: out, note: note };
   }
@@ -978,35 +1116,45 @@ var BC = (function () {
     if (e.boardType === 'plastic') return 'Plastic';
     return CALIPERS[e.caliper] || (e.caliper + ' Davey');
   }
+  function coreLabel(e, core) {
+    if (core === 'woodshop') return 'Woodshop component';
+    if (core === 'plastic') return 'Plastic';
+    return CALIPERS[e.caliper] || (e.caliper + ' Davey');
+  }
+  var BOARD_NAMES = {
+    '1': { single: 'Front Panel' },
+    '2': { left: 'Front Panel', right: 'Back Panel' },
+    '3': { left: 'Front Panel', middle: 'Middle Panel', right: 'Back Panel' },
+    'gate': { leftFlap: 'Left Flap', rightFlap: 'Right Flap', back: 'Back Panel' }
+  };
   function exteriorBoards(v, e) {
-    var W = v.W, L = v.L, dav = boardMaterialLabel(e), WS = 'Woodshop component', pt = e.panelType, s = v.scope, out = [];
-    function b(pos, wood, w) { out.push({ pos: pos, mat: wood ? WS : dav, w: r3(w), l: r3(L) }); }
-    if (pt === '1') b('Front Panel', v.wood, W);
-    if (pt === '2') { b('Front Panel', v.wood, W); b('Back Panel', v.wood && s === 'frontBack', W); }
-    if (pt === '3') { b('Front Panel', v.wood, W); b('Middle Panel', v.wood && s === 'all', W); b('Back Panel', v.wood && s === 'all', W); }
-    if (pt === 'gate') { b('Left Flap', v.wood, W / 2); b('Right Flap', v.wood, W / 2); b('Back Panel', v.wood && s === 'frontsBack', W); }
-    return out;
+    var pt = e.panelType, names = BOARD_NAMES[pt] || {}, order = pt === 'gate' ? ['leftFlap', 'rightFlap', 'back'] : positionsFor(pt).map(function (p) { return p.key; });
+    return order.map(function (k) { var q = v.pp[k]; return { pos: names[k], mat: coreLabel(e, q.core), w: r3(q.w), l: r3(q.l) }; });
   }
 
   /* ---------- centers ---------- */
   function centerSpecs(v, e, S) {
     var pt = e.panelType;
     if (pt === '1') return [];
-    var len = v.L - v.centerInset, custom = v.centerWidthCustom > 0 ? v.centerWidthCustom : null;
-    var gaps;
-    // [gap, next to a woodshop board?]
-    if (pt === '2') gaps = [[v.gap1, v.wood]];
-    else if (pt === '3') gaps = [[v.gap1, v.wood], [v.gap2, v.wood && v.scope === 'all']];
-    else gaps = [[v.gap1, v.wood], [v.gap1, v.wood]];
+    var len = v.Lmax - v.centerInset, custom = v.centerWidthCustom > 0 ? v.centerWidthCustom : null;
+    // [gap, reveal total if a woodshop board is next to it (2 × reveal + gap), else null]
+    var pos = positionsFor(pt), gaps = [];
+    for (var gi = 0; gi < pos.length - 1; gi++) {
+      var qa = v.pp[pos[gi].key], qb = v.pp[pos[gi + 1].key], rv = null;
+      if (qa.wood && qb.wood) rv = qa.reveal + qb.reveal;
+      else if (qa.wood) rv = 2 * qa.reveal;
+      else if (qb.wood) rv = 2 * qb.reveal;
+      gaps.push([pt === '3' && gi === 1 ? v.gap2 : v.gap1, rv]);
+    }
     var specs = [];
     gaps.forEach(function (g) {
-      var w = custom || (g[1] ? 2 * v.reveal + g[0] : null);
+      var w = custom || (g[1] ? g[1] + g[0] : null);
       var auto = !w;
       if (!w) w = (S && S.centerWidth) || 3;
       var found = null;
       specs.forEach(function (s) { if (Math.abs(s.w - w) < 1e-6) found = s; });
       if (found) found.perBook++;
-      else specs.push({ w: r3(w), l: r3(len), perBook: 1, wood: g[1], gap: g[0], auto: auto });
+      else specs.push({ w: r3(w), l: r3(len), perBook: 1, wood: !!g[1], gap: g[0], auto: auto });
     });
     return specs;
   }
@@ -1025,7 +1173,8 @@ var BC = (function () {
     var posLabel = pos.map(function (p) { return p.label.toUpperCase(); }).join(', ');
     if (carriers) posLabel += ' + ' + carriers + ' CARRIER' + (carriers > 1 ? 'S' : '') + ' (' + (2 * carriers) + ' PANELS)';
     var E = S.interiorWrap;
-    var autoW = v.W * frac - S.panelInset, autoL = v.L - S.panelInset;
+    var ps0 = pos.length === 1 ? panelSize(v, pos[0]) : { w: v.W * frac, l: v.L };   // a panel with its own board size is figured on its own
+    var autoW = ps0.w - v.off.w, autoL = ps0.l - v.off.l;
     var w = parseLen(card.w) > 0 ? parseLen(card.w) : autoW;
     var l = parseLen(card.l) > 0 ? parseLen(card.l) : autoL;
     var m = card.removeDt ? 0 : S.dtMargin;
@@ -1068,7 +1217,7 @@ var BC = (function () {
         // older saved figures only had one "corner pull" choice: the corner machine meant not viscored
         var cVisc = typeof card.cornerViscore === 'boolean' ? card.cornerViscore : card.cornerStyle !== 'machine';
         res.corners.push({ kind: 'corners', title: 'Corners', posLabel: posLabel, mat: secondary(card.cornerMaterial), qty: cq,
-          viscore: cVisc, pattern: !!card.cornerPattern, size: card.cornerSize || 'Standard',
+          viscore: cVisc, pattern: false, size: card.cornerSize || 'Standard',
           perSheet: parseLen(card.cornerYield) > 0 ? parseLen(card.cornerYield) : 0,
           rows: [['Corners per panel', 4, null], ['Panels', IQ, null]] });
       }
@@ -1076,11 +1225,11 @@ var BC = (function () {
         var Ts = numOr(card.tabSize, S.tabSize), tq = 2 * IQ, tabMat = secondary(card.tabMaterial);
         if (tabsH) {
           piece('tab', 'Tabs', tabMat, w + S.tabOverhang, 3 * Ts, tq, [['Panel width', w, null], ['Overhang', S.tabOverhang, null], ['3 × tab', null, 3 * Ts]],
-            { pattern: !!card.tabPattern, viscore: !lexide && !!card.viscore, note: 'Horizontal, ' + fmt(Ts) + '" tabs', dtLabel: 'Tab DT', dt: [w + S.dtMargin, Ts] });
+            { pattern: !!card.tabPattern, viscore: true, note: 'Horizontal, ' + fmt(Ts) + '" tabs', dtLabel: 'Tab DT', dt: [w + S.dtMargin, Ts] });
           board('Tab DT (horizontal)', w + S.dtMargin, Ts, tq);
         } else {
           piece('tab', 'Tabs', tabMat, 3 * Ts, l + S.tabOverhang, tq, [['3 × tab', 3 * Ts, null], ['Panel height', null, l], ['Overhang', null, S.tabOverhang]],
-            { pattern: !!card.tabPattern, viscore: !lexide && !!card.viscore, note: 'Vertical, ' + fmt(Ts) + '" tabs', dtLabel: 'Tab DT', dt: [Ts, l + S.dtMargin] });
+            { pattern: !!card.tabPattern, viscore: true, note: 'Vertical, ' + fmt(Ts) + '" tabs', dtLabel: 'Tab DT', dt: [Ts, l + S.dtMargin] });
           board('Tab DT (vertical)', Ts, l + S.dtMargin, tq);
         }
       }
@@ -1150,6 +1299,15 @@ var BC = (function () {
     if (!v.coverMatEntered) R.warnings.push({ level: 'info', text: 'Cover material isn\'t named yet — pulls show as "Cover material".' });
 
     var ctx = { fig: fig, S: S, v: v, e: e, sp: sp, Q: Q, coverMat: v.coverMat };
+    if (v.alt && altDiffers(v, e)) {   // only when a panel really differs
+      var lines = [];
+      positionsFor(e.panelType).forEach(function (p) {
+        var z = panelSize(v, p);
+        if (Math.abs(z.w - v.W * p.frac) > 1e-6 || Math.abs(z.l - v.L) > 1e-6) lines.push([p.label, fmt(z.w) + ' × ' + fmt(z.l)]);
+      });
+      R.notes.push((lines.length === 1 ? lines[0][0] + ' has its own board size: ' + lines[0][1] : 'Own board sizes: ' + lines.map(function (x) { return x[0] + ' ' + x[1]; }).join('; ')) + '. The cover width and that panel\'s interior follow it; the cover length and centers follow the tallest board (' + fmt(v.Lmax) + '").');
+      if (activeCards(fig).some(function (en) { return en.card.type === 'liner' && linerAllowed(e.panelType, en.mode); })) R.warnings.push({ level: 'warn', text: 'Liner sizes use the standard board size, not a panel\'s own size. Check the liner.' });
+    }
     var all = [], corners = [];
 
     // Cover
@@ -1182,8 +1340,8 @@ var BC = (function () {
       var key = (sp.spStyle === 'thick' ? 'thick' : 'thin') + '-' + (sp.spHidden ? 'hidden' : 'open');
       var spc = SCREWPOST[key];
       var spMat = (sp.spMaterial || '').trim() || (sp.spStyle === 'thick' ? v.coverMat : S.lexideName);
-      all.push({ kind: 'screwpost', title: 'Screwpost — ' + spc.label, posLabel: '', mat: spMat, w: spc.w, l: r3(v.L + spc.addL), qty: Q,
-        rows: [['Screwpost strip', spc.w, null], ['Board height', null, v.L]].concat(spc.addL ? [['Add', null, spc.addL]] : []),
+      all.push({ kind: 'screwpost', title: 'Screwpost — ' + spc.label, posLabel: '', mat: spMat, w: spc.w, l: r3(v.Lmax + spc.addL), qty: Q,
+        rows: [['Screwpost strip', spc.w, null], ['Board height', null, v.Lmax]].concat(spc.addL ? [['Add', null, spc.addL]] : []),
         viscore: !!sp.spViscore, pattern: !!sp.spPattern, layout: spc.layout });
       R.notes.push('Screwpost: no center pieces.');
     } else if (removesCenter) {
@@ -1194,7 +1352,7 @@ var BC = (function () {
       var cPattern = sp.sameMaterial ? !!e.pattern : !!sp.pattern;
       centerSpec.forEach(function (c) {
         all.push({ kind: 'center', title: 'Center', posLabel: '', mat: cMat, w: c.w, l: c.l, qty: c.perBook * Q,
-          rows: [['Center width', c.w, null], ['Board height', null, v.L], ['Less', null, -v.centerInset]],
+          rows: [['Center width', c.w, null], ['Board height', null, v.Lmax], ['Less', null, -v.centerInset]],
           viscore: true, pattern: cPattern, perBook: c.perBook,   // every center is viscored, whatever the cover does
 
           note: c.wood ? 'Woodshop center: 2 × reveal + gap' : null });
@@ -1265,7 +1423,7 @@ var BC = (function () {
       c.stockDefault = !!(S.stockCorners && isNamed(c.mat, S.cornerName) && nameKey(c.size) === 'standard' && !(c.perSheet > 0));
       c.jobKey = [c.matKey, 'corners'].join('|');   // ignores viscore so changing it keeps the stock-or-pull choice
       c.stock = c.stockDefault && !(ov[c.jobKey] && ov[c.jobKey].job);
-      c.plan = planCorners(c.qty, { S: S, viscore: c.viscore, roll: roll, perSheet: c.perSheet });
+      c.plan = planCorners(c.qty, { S: S, viscore: c.viscore, roll: roll, size: c.size, perSheet: c.perSheet });
       c.plan.stock = c.stock;
       c.o = { pattern: !!patternMap[c.matKey], viscore: c.viscore, roll: roll, usable: roll - S.edgeTrim };
     });
@@ -1332,7 +1490,7 @@ var BC = (function () {
     matKey: matKey, newFigure: newFigure, newCard: newCard, todayISO: todayISO,
     PANEL_TYPES: PANEL_TYPES, CALIPERS: CALIPERS, WOOD_SCOPES: WOOD_SCOPES, INT_TYPES: INT_TYPES, SCREWPOST: SCREWPOST,
     positionsFor: positionsFor, canUniform: canUniform, activeCards: activeCards, linerAllowed: linerAllowed, woodScope: woodScope,
-    effective: effective, oversizeFor: oversizeFor, roundPull: roundPull, viscoreSizes: viscoreSizes, viscoreMax: viscoreMax, enumeratePulls: enumeratePulls, planPull: planPull, planCorners: planCorners,
+    effective: effective, panelSize: panelSize, altFor: altFor, altDiffers: altDiffers, offsetsFor: offsetsFor, coreFor: coreFor, coreLabel: coreLabel, BIND_TYPES: BIND_TYPES, oversizeFor: oversizeFor, roundPull: roundPull, viscoreSizes: viscoreSizes, viscoreMax: viscoreMax, enumeratePulls: enumeratePulls, planPull: planPull, planCorners: planCorners, cornerSpec: cornerSpec,
     planCoverWithCenters: planCoverWithCenters, planTotal: planTotal, planPulls: planPulls, planPieces: planPieces, planSheetCount: planSheetCount, planSheets: planSheets, isNamed: isNamed,
     coverPieces: coverPieces, centerSpecs: centerSpecs, linerSpec: linerSpec, boardMaterialLabel: boardMaterialLabel,
     vendorNote: vendorNote, compute: compute
@@ -1727,13 +1885,13 @@ var PI = (function () {
 
     /* board size estimate */
     if (insert && (pt === '1' || pt === '2' || pt === '3')) {
-      const inset = +S.panelInset || 0.5;
+      const off = BC.offsetsFor(fig.ext, S), insetW = off.w, insetL = off.l, inset = insetW === insetL ? insetW : null;
       const canEst = (empty(fig.ext.boardW) && empty(fig.ext.boardL)) || (from['ext.boardW'] === 'estimate' && from['ext.boardL'] === 'estimate');
       if (canEst) {
-        const bw = F(insert.w + inset, 4), bl = F(insert.l + inset, 4);
+        const bw = F(insert.w + insetW, 4), bl = F(insert.l + insetL, 4);
         put('ext.boardW', bw, 'estimate'); put('ext.boardL', bl, 'estimate');
         filled.push({ label: 'Board size', value: `${bw} × ${bl} (estimate)`, src: 'estimate' });
-        flag('warn', `The board size is not on the ticket or the sheet. It is estimated as the insert size + ${F(inset, 3)}" (${bw} × ${bl}). Enter the real board size.`, ['ext.boardW', 'ext.boardL'], true);
+        flag('warn', `The board size is not on the ticket or the sheet. It is estimated as the insert size + ${inset !== null ? F(inset, 3) + '"' : F(insetW, 3) + '" wide, ' + F(insetL, 3) + '" tall'} (${bw} × ${bl}). Enter the real board size.`, ['ext.boardW', 'ext.boardL'], true);
       }
     }
     /* cover material = ticket paper type + weight + color (how the shop names it) */
@@ -1962,6 +2120,8 @@ var PDFOUT = (function () {
     const saved = sget('settings', {}) || {};
     const out = Object.assign({}, BC.DEFAULT_SETTINGS);
     Object.keys(saved).forEach((k) => { if (k in out) out[k] = saved[k]; });
+    // older settings had one "panel = board − x" inset: it becomes the interior boards offset (x / 2 per side)
+    if (saved.panelInset !== undefined && saved.offIntV === undefined && saved.offIntH === undefined && parseFloat(saved.panelInset) >= 0) out.offIntV = out.offIntH = parseFloat(saved.panelInset) / 2;
     return out;
   }
   let S = loadSettings();
@@ -1985,10 +2145,19 @@ var PDFOUT = (function () {
       cards[k] = deepFill(BC.newCard(), src[k]);
       // older figures had one "corner pull" choice where the corner machine meant not viscored; the machine choice itself is gone
       if (src[k] && src[k].cornerViscore === undefined && src[k].cornerStyle === 'machine') cards[k].cornerViscore = false;
-      delete cards[k].cornerMethod;
+      delete cards[k].cornerMethod; delete cards[k].cornerPattern;   // corners are never pattern sensitive
     });
     if (!cards.all) cards.all = BC.newCard();
     out.int.cards = cards;
+    // older figures had one odd-size panel (altPanel / altW / altL): it is now a per-panel override
+    const ex = out.ext;
+    if (ex.altPanel) {
+      ex.panels = ex.panels && typeof ex.panels === 'object' ? ex.panels : {};
+      const o = ex.panels[ex.altPanel] = Object.assign({}, ex.panels[ex.altPanel]);
+      if (ex.altW) o.w = ex.altW;
+      if (ex.altL) o.l = ex.altL;
+    }
+    delete ex.altPanel; delete ex.altW; delete ex.altL;
     out.overrides = f.overrides || {};
     out.rolls = f.rolls || {};
     return out;
@@ -2063,6 +2232,7 @@ var PDFOUT = (function () {
     return `<div class="chkrow"><label class="chk"><input type="checkbox" data-path="${path}"${getPath(fig, path) ? ' checked' : ''}${struct ? ' data-struct="1"' : ''}> ${label}</label>${hint ? `<small>${hint}</small>` : ''}</div>`;
   }
   function matIn(path, patPath, ph) {
+    if (!patPath) return `<div class="mat">${inp(path, { ph: ph, list: 'matList' })}</div>`;
     return `<div class="mat">${inp(path, { ph: ph, list: 'matList' })}<label class="chk" title="Pattern sensitive material is only cut in the standard direction"><input type="checkbox" data-path="${patPath}"${getPath(fig, patPath) ? ' checked' : ''}> Pattern sensitive</label></div>`;
   }
   const note = (t, cls) => `<div class="note ${cls || ''}">${t}</div>`;
@@ -2269,16 +2439,35 @@ var PDFOUT = (function () {
       const scopes = BC.WOOD_SCOPES[pt];
       if (scopes) h += fld('Woodshop component on', seg('ext.woodScope', scopes, BC.woodScope(e)));
       else h += note('A 1-panel woodshop cover has no bookcloth cover piece to pull.');
-      h += `<div class="grid g3">${fld('Reveal', lenIn('ext.reveal', F(S.reveal, 2), 'Reveal'))}</div>`;
     }
+    if (e.boardType === 'woodshop' || (v.wood && pt !== '1')) h += `<div class="grid g3">${fld('Reveal', lenIn('ext.reveal', F(S.reveal, 2), 'Reveal'), pt !== '1' ? 'Sailcloth reveal at each gap. Each woodshop panel can have its own below.' : '')}</div>`;
     const half = pt === 'gate' && v.W > 0 ? ` Flaps are half: ${F(v.W / 2)}".` : '';
     const est = fig.imp && fig.imp.from && fig.imp.from['ext.boardW'] === 'estimate' ? ' <b class="est">Estimated from the insert size. Check it against the real board.</b>' : '';
+    const iw = BC.parseLen(e.insertW), il = BC.parseLen(e.insertL), off = v.off;
     h += fld(pt === 'gate' ? 'Board size (back panel)' : 'Board size',
-      `<div class="dims">${lenIn('ext.boardW', 'Width', 'Board width')}<span class="x">×</span>${lenIn('ext.boardL', 'Height', 'Board height')}</div>`,
+      `<div class="dims">${lenIn('ext.boardW', iw > 0 ? F(iw + off.w) : 'Width', 'Board width')}<span class="x">×</span>${lenIn('ext.boardL', il > 0 ? F(il + off.l) : 'Height', 'Board height')}</div>`,
       'Inches. Fractions work too: 4 3/4.' + half + est);
+    // binding types set the offsets: board = insert + 2 × the largest offset
+    const bindOn = (k) => (k === 'interiorBoards' ? (e.bind || {})[k] !== false : !!(e.bind || {})[k]);
+    const bindBoxes = BC.BIND_TYPES.map(([k, label, pre]) => check(`ext.bind.${k}`, label, `${F(S[pre + 'V'], 3)}" V × ${F(S[pre + 'H'], 3)}" H`, true)).join('');
+    h += more('binding', `More: binding types and insert size (offsets ${F(off.v, 3)}" V × ${F(off.h, 3)}" H)`, `${fld('Binding types on this job', `<div class="chks">${bindBoxes}</div>`, 'The board is the insert plus 2 × the largest offset among the types checked. Offsets are per side and live in Settings.')}
+      ${fld('Insert size (optional)', `<div class="dims">${lenIn('ext.insertW', 'Width', 'Insert width')}<span class="x">×</span>${lenIn('ext.insertL', 'Height', 'Insert height')}</div>`, iw > 0 || il > 0 ? `Board = insert + ${F(off.w, 3)}" wide, + ${F(off.l, 3)}" tall${BC.parseLen(e.boardW) > 0 || BC.parseLen(e.boardL) > 0 ? '. A board size typed above wins.' : '.'}` : 'Blank = type the board size above. Fill this in and the board follows the binding offsets.')}`);
+    if (pt !== '1') {
+      const poss = BC.positionsFor(pt), pnl = e.panels || {};
+      const anyOver = poss.some((p) => { const o = pnl[p.key]; return o && (o.core || BC.parseLen(o.w) > 0 || BC.parseLen(o.l) > 0 || BC.parseLen(o.reveal) > 0); });
+      if (anyOver && openMore.panels === undefined) openMore.panels = true;
+      const rows = poss.map((p) => {
+        const q = v.pp[p.key], o = pnl[p.key] || {}, P = `ext.panels.${p.key}`;
+        const coreName = { davey: 'Davey', plastic: 'Plastic', woodshop: 'Woodshop' }[q.core];
+        return `<div class="pnl"><div class="pnl-h">${esc(p.label)} <small>${esc(coreName)}${q.wood ? ', reveal ' + F(q.reveal, 3) + '"' : ''}</small></div>
+          ${fld('Board type', seg(`${P}.core`, [['', 'Same'], ['davey', 'Davey'], ['plastic', 'Plastic'], ['woodshop', 'Woodshop']], o.core || '', 'wrap'))}
+          <div class="grid g3">${fld('Width', lenIn(`${P}.w`, v.W > 0 ? F(v.W * p.frac) : 'Width', `${p.label} width`))}${fld('Height', lenIn(`${P}.l`, v.L > 0 ? F(v.L) : 'Height', `${p.label} height`))}${q.wood ? fld('Reveal', lenIn(`${P}.reveal`, F(v.reveal, 2), `${p.label} reveal`)) : ''}</div></div>`;
+      }).join('');
+      h += more('panels', 'More: panel by panel (board type, size, reveal)' + (anyOver ? ' · in use' : ''), `<div class="hint">Leave a field blank to follow the job\'s board above. Fill one in to change just that panel. The cover width follows each panel; the cover length and centers follow the tallest board.</div>${rows}${BC.altFor(e) ? '<div class="hint">Interiors are figured panel by panel while any panel has its own size.</div>' : ''}`);
+    }
     h += subh('Cover cloth');
     h += fld('Cover material', matIn('ext.material', 'ext.pattern', 'e.g. Synt3 Vivella 4654'));
-    const vis = e.boardType === 'woodshop'
+    const vis = v.wood
       ? `<div class="locked">Yes, required for woodshop</div>`
       : seg('ext.viscore', [[false, 'No'], [true, 'Yes']], !!e.viscore);
     h += fld('Viscore', vis);
@@ -2320,7 +2509,8 @@ var PDFOUT = (function () {
     const pt = fig.ext.panelType, it = fig.int;
     let h = fld('Figure interiors?', seg('int.enabled', [[true, 'Yes'], [false, 'No / stock interiors']], !!it.enabled));
     if (!it.enabled) return h;
-    if (BC.canUniform(pt)) h += fld('Same interior on every panel?', seg('int.uniform', [[true, 'Yes, uniform'], [false, 'No, figure each panel']], !!it.uniform));
+    if (BC.canUniform(pt) && BC.altFor(fig.ext)) h += note('A panel has its own board size, so each panel gets its own interior card.', 'gold');
+    else if (BC.canUniform(pt)) h += fld('Same interior on every panel?', seg('int.uniform', [[true, 'Yes, uniform'], [false, 'No, figure each panel']], !!it.uniform));
     const entries = BC.activeCards(fig);
     entries.forEach((en, i) => { h += cardForm(en, i); });
     const dflt = parseFloat(S.oversize) >= 0 ? parseFloat(S.oversize) : 0, cur = fig.oversize === undefined || fig.oversize === null ? '' : fig.oversize;
@@ -2350,14 +2540,15 @@ var PDFOUT = (function () {
     const hasBuild = ['panel', 'corners', 'tabs', 'pocket'].includes(type);
     const lexide = hasBuild && c.build === 'lexide';
     const frac = en.positions[0].frac;
-    const aw = v.W > 0 ? F(v.W * frac - S.panelInset) : 'Width', al = v.L > 0 ? F(v.L - S.panelInset) : 'Height';
+    const ps = en.positions.length === 1 ? BC.panelSize(v, en.positions[0]) : { w: v.W * frac, l: v.L };
+    const aw = v.W > 0 ? F(ps.w - v.off.w) : 'Width', al = v.L > 0 ? F(ps.l - v.off.l) : 'Height';
     const carriers = hasBuild ? Math.max(0, BC.intOf(c.carriers)) : 0;
-    const iw = BC.parseLen(c.w) > 0 ? BC.parseLen(c.w) : (v.W > 0 ? v.W * frac - S.panelInset : 0);
-    const il = BC.parseLen(c.l) > 0 ? BC.parseLen(c.l) : (v.L > 0 ? v.L - S.panelInset : 0);
+    const iw = BC.parseLen(c.w) > 0 ? BC.parseLen(c.w) : (v.W > 0 ? ps.w - v.off.w : 0);
+    const il = BC.parseLen(c.l) > 0 ? BC.parseLen(c.l) : (v.L > 0 ? ps.l - v.off.l : 0);
     const dtm = c.removeDt ? 0 : S.dtMargin;
     const dtHint = ['panel', 'corners', 'pocket'].includes(type) && iw > 0 && il > 0 ? ` DT to cut: ${F(iw + dtm, 4)} × ${F(il + dtm, 4)}.` : '';
     h += subh('Insert details');
-    h += fld('Insert size', `<div class="dims">${lenIn(`${P}.w`, aw, 'Insert width')}<span class="x">×</span>${lenIn(`${P}.l`, al, 'Insert height')}</div>`, `Blank = board − ${F(S.panelInset)}".${dtHint}`);
+    h += fld('Insert size', `<div class="dims">${lenIn(`${P}.w`, aw, 'Insert width')}<span class="x">×</span>${lenIn(`${P}.l`, al, 'Insert height')}</div>`, `Blank = board − ${F(v.off.w, 3)}" wide, ${F(v.off.l, 3)}" tall.${dtHint}`);
     if (hasBuild) {
       h += `<div class="grid g2">${fld('Inserts per book', `<output class="books sm" aria-label="Inserts per book">${en.positions.length + 2 * carriers}</output>`, carriers ? `${en.positions.length} + ${carriers} ${s1(carriers, 'carrier', 'carriers')} × 2` : 'One per panel')}${fld('Carriers', inp(`${P}.carriers`, { ph: '0', mode: 'numeric' }), 'Each carrier adds 2 inserts')}</div>`;
     }
@@ -2376,18 +2567,20 @@ var PDFOUT = (function () {
     if (type === 'corners') {
       h += subh('Corner construction');
       h += `<div class="grid g2">${fld('Corner size', seg(`${P}.cornerSize`, [['Standard', 'Standard'], ['Large', 'Large'], ['Small', 'Small']], c.cornerSize || 'Standard'))}</div>`;
-      h += fld('Corner wrap', matIn(`${P}.cornerMaterial`, `${P}.cornerPattern`, v.coverMat + ' (cover)'));
+      h += fld('Corner wrap', matIn(`${P}.cornerMaterial`, null, v.coverMat + ' (cover)'));
       const nq = Math.max(1, Math.round(S.cornerSheetsPerPull) || 4), qw = (v.roll - S.edgeTrim) / nq;
-      h += fld('Viscore', seg(`${P}.cornerViscore`, [[true, 'Viscored', `${F(S.cornerPerSheetViscore)} per sheet`], [false, 'Not viscored', `${F(S.cornerPerSheetPlain)} per sheet`]], c.cornerViscore !== false), `Each ${F(S.cornerPullLen)}" pull is cut into ${nq} sheets of ${F(qw, 2)}" × ${F(S.cornerPullLen)}".`);
-      if ((c.cornerSize || 'Standard') !== 'Standard') h += fld('Corners per sheet', inp(`${P}.cornerYield`, { ph: F(c.cornerViscore !== false ? S.cornerPerSheetViscore : S.cornerPerSheetPlain, 2), mode: 'decimal' }), `${c.cornerSize} corners cut differently. Enter what one ${F(qw, 2)}" × ${F(S.cornerPullLen)}" sheet gives.`);
+      const csz = c.cornerSize || 'Standard', cs = BC.cornerSpec(S, csz, c.cornerViscore !== false), std = csz === 'Standard';
+      const csheet = `${F(qw, 2)}" × ${F(cs.sheetLen)}"`;
+      h += fld('Viscore', seg(`${P}.cornerViscore`, [[true, 'Viscored', std ? `${F(S.cornerPerSheetViscore)} per sheet` : ''], [false, 'Not viscored', std ? `${F(S.cornerPerSheetPlain)} per sheet` : '']], c.cornerViscore !== false), `Each ${F(cs.pullLen)}" pull is cut into ${nq} sheets of ${csheet}.` + (std ? '' : ` ${csz} corners give ${F(cs.per)} per sheet, ${F(cs.per * nq)} per pull, viscored or not.`));
+      if (!std) h += fld('Corners per sheet', inp(`${P}.cornerYield`, { ph: F(cs.per, 2), mode: 'decimal' }), `Leave blank for the shop yield (${F(cs.per)} per ${csheet} sheet). Enter a number only if this job yields something different.`);
       const cm = (c.cornerMaterial || '').trim() || v.coverMat;
       if (S.stockCorners && BC.isNamed(cm, S.cornerName) && (c.cornerSize || 'Standard') === 'Standard') h += note(`<b>${esc(S.cornerName)}</b> corners are made ahead by production, so they come from stock. The pull sheet lists them without a pull. A non-standard job can be switched to "pull for this job" in the results.`, 'gold');
-      else if (!BC.isNamed(cm, S.cornerName) || (c.cornerSize || 'Standard') !== 'Standard') h += note('These corners are pulled for the job: one pull of ' + F(S.cornerPullLen) + '" per ' + nq + ' sheets.', 'gold');
+      else if (!BC.isNamed(cm, S.cornerName) || !std) h += note('These corners are pulled for the job: one pull of ' + F(cs.pullLen) + '" per ' + nq + ' sheets.', 'gold');
     }
     if (type === 'tabs') {
       h += subh('Tab construction');
       h += `<div class="grid g2">${fld('Tab size', lenIn(`${P}.tabSize`, F(S.tabSize, 2), 'Tab size'), '3/4" default, 1" common')}${fld('Orientation', seg(`${P}.tabOrient`, [['horizontal', 'Horizontal'], ['vertical', 'Vertical']], c.tabOrient === 'vertical' ? 'vertical' : 'horizontal'))}</div>`;
-      h += fld('Tab wrap', matIn(`${P}.tabMaterial`, `${P}.tabPattern`, v.coverMat + ' (cover)'));
+      h += fld('Tab wrap', matIn(`${P}.tabMaterial`, `${P}.tabPattern`, v.coverMat + ' (cover)'), 'Tabs are always viscored, so they pull to the stocked Viscore sizes.');
     }
     if (type === 'pocket') {
       h += subh('Pocket construction');
@@ -2679,25 +2872,25 @@ var PDFOUT = (function () {
     if (g.pattern) notes.push('Pattern sensitive: cut in the standard direction only.');
     return { title: 'to scale', figs: figs, key: key, notes: notes };
   }
-  // Corners come off a fixed 21" pull cut into quarter sheets; drawn as a schematic of the yield, not exact positions
+  // Corners come off a fixed pull (21", or 10" for small corners) cut into quarter sheets; drawn as a schematic of the yield, not exact positions
   function cornerModel(c, g) {
     const pl = c.plan;
     if (!pl || !(pl.per > 0) || c.stock) return null;
-    const n = pl.n, sw = pl.sw, len = pl.len, per = Math.max(1, Math.round(pl.per));
+    const n = pl.n, sw = pl.sw, len = pl.len, sl = pl.sheetLen || pl.len, per = Math.max(1, Math.round(pl.per));
     // grid for one sheet: the factor pair of `per` whose tiles are closest to square; otherwise a near-square grid with the leftover cells hatched
     let best = null;
     for (let cc = 1; cc <= per; cc++) {
       if (per % cc) continue;
-      const w = sw / cc, h = len / (per / cc), sc = Math.abs(Math.log(w / h));
+      const w = sw / cc, h = sl / (per / cc), sc = Math.abs(Math.log(w / h));
       if (!best || sc < best.sc) best = { cols: cc, rows: per / cc, sc: sc };
     }
     let cols = best.cols, rows = best.rows, unused = 0;
     if (best.sc > Math.log(2)) {
-      cols = Math.max(1, Math.round(Math.sqrt(per * sw / len))); rows = Math.ceil(per / cols); unused = cols * rows - per;
+      cols = Math.max(1, Math.round(Math.sqrt(per * sw / sl))); rows = Math.ceil(per / cols); unused = cols * rows - per;
       if (unused >= cols) { rows = Math.max(1, rows - 1); unused = 0; }
     }
-    const cap = `${num(pl.x)} ${s1(pl.x, 'pull', 'pulls')} @ ${inch(len)}, each cut into ${n} sheets of ${F(sw, 2)}" × ${inch(len)} · ${F(pl.per, 2)} corners per sheet, ${F(pl.perPull, 2)} per pull`;
-    const fig = { sp: { len: len, n: rows, Po: cols * n, across: sw / cols, along: len / rows, unused: unused, quarters: n, qcols: cols }, cx: { roll: g.roll, usable: sw * n, trim: 0, name: 'Corners', fall: null }, cap: cap, noText: true, centers: 0 };
+    const cap = `${num(pl.x)} ${s1(pl.x, 'pull', 'pulls')} @ ${inch(len)}, each cut into ${n} sheets of ${F(sw, 2)}" × ${inch(sl)} · ${F(pl.per, 2)} corners per sheet, ${F(pl.perPull, 2)} per pull`;
+    const fig = { sp: { len: len, n: rows, Po: cols * n, across: sw / cols, along: sl / rows, unused: unused, quarters: n, qcols: cols }, cx: { roll: g.roll, usable: sw * n, trim: 0, name: 'Corners', fall: null }, cap: cap, noText: true, centers: 0 };
     return { title: 'schematic', figs: [fig], key: [['pcs', 'Corners'], ['hatch', 'Trim']], notes: ['Corner positions are a guide to the yield; the cutter sets the exact layout.'] };
   }
   function layBlock(m) {
@@ -2725,14 +2918,14 @@ var PDFOUT = (function () {
     if (!pl || !(pl.per > 0)) return '';
     const rows = `<table class="bd"><tr><td>Corners</td><td class="n">${num(c.qty)}</td><td></td><td></td></tr>
       <tr class="meta"><td>Viscore</td><td colspan="3">${c.viscore ? 'Yes' : 'No'}</td></tr>
-      <tr class="meta"><td>Size</td><td colspan="3">${esc(c.size)}${pl.custom ? ` · ${F(pl.per, 2)} per sheet` : ''}</td></tr></table>`;
+      <tr class="meta"><td>Size</td><td colspan="3">${esc(c.size)} · ${F(pl.per, 2)} per sheet${pl.custom ? ' (entered)' : ''}</td></tr></table>`;
     let pull, lay = '', call = '';
     if (c.stock) {
       pull = stockHTML(`${num(c.qty)} corners needed (${c.viscore ? 'viscored' : 'not viscored'}). Production makes ${esc(c.mat)} corners ahead of time.`, c.jobKey);
     } else {
       pull = `<div class="pull">
         <div class="pull-main">Pull <b>${pl.x}</b> ${s1(pl.x, 'sheet', 'sheets')} @ <b>${inch(pl.len)}</b> long</div>
-        <div class="pull-sub">Cut each pull into ${pl.n} sheets of ${F(pl.sw, 2)}" × ${F(pl.len)}" (${pl.cut} sheets, ${pl.sheets} needed). ${F(pl.per, 2)} corners per sheet. ${c.viscore ? 'Viscore, then cut.' : 'Not viscored.'}</div>
+        <div class="pull-sub">Cut each pull into ${pl.n} sheets of ${F(pl.sw, 2)}" × ${F(pl.sheetLen)}" (${pl.cut} sheets, ${pl.sheets} needed). ${F(pl.per, 2)} corners per sheet. ${c.viscore ? 'Viscore, then cut.' : 'Not viscored.'}</div>
         <div class="pull-tot">${num(pl.pieces)} corners for ${num(c.qty)} needed · <b>${F(pl.total)}" = ${yd(pl.total)} yds</b></div></div>`;
       lay = cornerLayHTML(c, g);
       if (c.stockDefault) call = `<div class="callout"><span><b>Pulled for this job.</b> ${esc(c.mat)} corners are normally made ahead from stock.</span><button type="button" class="btn sm" data-act="jobpull" data-key="${esc(c.jobKey)}">Use stock</button></div>`;
@@ -2781,7 +2974,11 @@ var PDFOUT = (function () {
   function typeLabel() {
     const e = fig.ext;
     let t = BC.PANEL_TYPES[e.panelType] || '';
-    if (e.boardType === 'woodshop') {
+    const coreOver = e.panelType !== '1' && Object.keys(e.panels || {}).some((k) => e.panels[k] && e.panels[k].core && BC.positionsFor(e.panelType).some((p) => p.key === k));
+    if (coreOver) {
+      const nm = { davey: 'davey', plastic: 'plastic', woodshop: 'woodshop' };
+      t += ' · ' + BC.positionsFor(e.panelType).map((p) => p.label.replace(' Panel', '') + ' ' + nm[BC.coreFor(e, p.key)]).join(', ');
+    } else if (e.boardType === 'woodshop') {
       const sc = (BC.WOOD_SCOPES[e.panelType] || []).find((o) => o[0] === BC.woodScope(e));
       t += ' · Woodshop' + (sc ? ' (' + sc[1].toLowerCase() + ')' : '');
     }
@@ -2832,8 +3029,8 @@ var PDFOUT = (function () {
     if (c.stock) return { title: 'FROM STOCK', rows: [['Source', 'Not pulled for this job', true], ['Total Corners =', num(c.qty)]] };
     return { title: 'PULL', rows: [
       ['Pull', `${pl.x} ${s1(pl.x, 'sheet', 'sheets')} @ ${F(pl.len)}" long`, true],
-      ['Cut Into', `${pl.n} sheets of ${F(pl.sw, 2)}" × ${F(pl.len)}" each (${pl.cut} sheets, ${pl.sheets} needed)`],
-      ['Pieces Out', `${F(pl.per, 2)} Corners per sheet${c.viscore ? ', viscored' : ', not viscored'}`],
+      ['Cut Into', `${pl.n} sheets of ${F(pl.sw, 2)}" × ${F(pl.sheetLen)}" each (${pl.cut} sheets, ${pl.sheets} needed)` + (pl.sheetLen < pl.len ? `\nTrim ${F(pl.len - pl.sheetLen, 2)}" off the end of each pull` : '')],
+      ['Pieces Out', `${F(pl.per, 2)} Corners per sheet (${F(pl.perPull, 2)} per pull)${c.viscore ? ', viscored' : ', not viscored'}`],
       ['Total Corners =', num(pl.pieces)],
       ['MATERIAL NEEDED =', `${F(pl.total)}" (inches) = ${yd(pl.total)} yds`, true]] };
   }
@@ -3072,9 +3269,9 @@ var PDFOUT = (function () {
       const h1 = col(x, 'Width', cd.A, p.w), h2 = col(x + cw2 + 16, 'Length', cd.D, p.l);
       return h + Math.max(h1, h2);
     };
-    const pullPDF = (pr, x, yy, w) => {
+    const pullPDF = (pr, x, yy, w, minH) => {
       if (pr.err) {
-        const h = para(pr.err, x + 8, yy + 6, w - 16, { size: 9, font: 'B' }) + 12;
+        const h = Math.max(minH || 0, para(pr.err, x + 8, yy + 6, w - 16, { size: 9, font: 'B' }) + 12);
         d.rect(x, yy, w, h, { stroke: 1.2 });
         return h;
       }
@@ -3083,10 +3280,12 @@ var PDFOUT = (function () {
       const labW = Math.max(0, ...pr.rows.map((r) => d.measure(r[0], { size: 10.5, font: 'B' })));
       const o = { size: 10.5, lw: Math.min(Math.max(96, Math.ceil(labW) + 9), 134) };
       const bodyH = kvH(w - 2 * PAD, pr.rows, o) + 2 * PAD - 1.4;
-      const total = HB + bodyH;
+      const total = Math.max(HB + bodyH, minH || 0);   // boxes in one row stretch to the same height
       d.rect(x, yy, w, total, { stroke: 1.6, fill: BOX_GRAY });
       d.rect(x, yy, w, HB, { stroke: 1.6, fill: 0 });
-      T(pr.title || 'PULL', x + PAD, yy + 11.6, { size: 10.5, font: 'B', color: 1 });
+      let ts = 10.5; const ttl = pr.title || 'PULL';
+      while (ts > 7.5 && d.measure(ttl, { size: ts, font: 'B' }) > w - 2 * PAD) ts -= 0.5;
+      T(ttl, x + PAD, yy + 11.6, { size: ts, font: 'B', color: 1 });
       kv(x + PAD, yy + HB + PAD - 1, w - 2 * PAD, pr.rows, o);
       return total;
     };
@@ -3102,7 +3301,7 @@ var PDFOUT = (function () {
       h += 3 + kv(x, yy + h + 3, w, extra, { lw: 92 });
       if (p.layout) h += 1 + para('Score layout: ' + p.layout, x, yy + h + 1, w, { size: 8.5, font: 'I' });
       if (p.note) h += 1 + para(p.note, x, yy + h + 1, w, { size: 8.5, font: 'I' });
-      return h + 6 + pullPDF(pullRows(p), x, yy + h + 6, w);
+      return h + 6;
     };
     const LW = 262, RX = ML + 276, RW = CW - 276;
     const itemHead = (title, pos, right, yy) => {
@@ -3117,15 +3316,54 @@ var PDFOUT = (function () {
       d.line(ML, yy + h - 5.5, MR, yy + h - 5.5, { w: 0.8 });
       return h;
     };
-    const itemBlock = (p, g) => (yy) => {
+    // everything about an item except its pull box, which goes in the band at the bottom of the page
+    const itemTop = (p, g) => (yy) => {
       const h = itemHead(p.title, p.posLabel, `${num(p.qty)} needed`, yy);
-      return h + Math.max(leftItem(p, ML, yy + h, LW), layPDF(layModel(p, g), RX, yy + h, RW)) + 12;
+      return h + Math.max(leftItem(p, ML, yy + h, LW), layPDF(layModel(p, g), RX, yy + h, RW)) + 8;
     };
-    const cornerBlock = (c, g) => (yy) => {
+    const cornerTop = (c, g) => (yy) => {
       const h = itemHead('Corners', c.posLabel, '4 per panel', yy);
-      const info = [['Corners Needed:', `${num(c.qty)} (4 per panel)`], ['Corner Size:', c.size + (c.plan.custom ? ` (${F(c.plan.per, 2)} per sheet)` : '')], ['Viscore:', c.viscore ? 'Yes' : 'No']];
-      const kh = kv(ML, yy + h, LW, info, { lw: 92 }) + 6;
-      return h + Math.max(kh + pullPDF(cornerPullRows(c), ML, yy + h + kh, LW), layPDF(cornerModel(c, g), RX, yy + h, RW)) + 12;
+      const info = [['Corners Needed:', `${num(c.qty)} (4 per panel)`], ['Corner Size:', c.size + (c.plan.custom || c.size !== 'Standard' ? ` (${F(c.plan.per, 2)} per sheet)` : '')], ['Viscore:', c.viscore ? 'Yes' : 'No']];
+      const kh = kv(ML, yy + h, LW, info, { lw: 92 });
+      return h + Math.max(kh, layPDF(cornerModel(c, g), RX, yy + h, RW)) + 8;
+    };
+    /* ---- the pull band: the pullers' boxes sit at the bottom of every material page, full width, stacked one above the next ---- */
+    const BCOL = CW, BGAP = 8, BAND_CLEAR = 10;
+    const boxH = (u) => { d.setDry(true); const h = pullPDF(u.pr, ML, 0, BCOL); d.setDry(false); return h; };
+    const bandRowsOf = (units) => units.map((u) => ({ units: [u], h: u.boxH }));
+    const bandHeight = (units) => { const rows = bandRowsOf(units); return rows.reduce((a, r) => a + r.h, 0) + BGAP * (rows.length - 1); };
+    const drawBand = (units) => {
+      const rows = bandRowsOf(units);
+      let by = BOT - bandHeight(units);
+      rows.forEach((r) => {
+        r.units.forEach((u) => pullPDF(u.pr, ML, by, BCOL, r.h));
+        by += r.h + BGAP;
+      });
+    };
+    // lay out a material's items: tops flow down the page, pull boxes go to the bottom band of the page they belong to
+    const placeUnits = (units) => {
+      units.forEach((u) => {
+        d.setDry(true); u.topH = u.top(0); d.setDry(false);
+        u.pr = Object.assign({}, u.pr, u.pr.err ? {} : { title: (u.pr.title || 'PULL') + ' - ' + u.name.toUpperCase() });
+        u.boxH = boxH(u);
+      });
+      let i = 0;
+      while (i < units.length) {
+        let take = [];
+        for (let k = i; k < units.length; k++) {
+          const cand = take.concat(units[k]);
+          const need = cand.reduce((a, u) => a + u.topH, 0) + bandHeight(cand) + BAND_CLEAR;
+          if (y + need <= BOT) take = cand; else break;
+        }
+        if (!take.length) {
+          if (y > TOPY + 0.5) { d.addPage(); head(true); continue; }   // try again on a fresh page
+          take = [units[i]];                                            // taller than a page on its own: draw it anyway
+        }
+        take.forEach((u) => { u.top(y); y += u.topH; });
+        drawBand(take);
+        i += take.length;
+        if (i < units.length) { d.addPage(); head(true); }
+      }
     };
 
     /* ---- page 1: the job, the material to pull, boards, notes ---- */
@@ -3165,8 +3403,9 @@ var PDFOUT = (function () {
         : g.sheeted
         ? `Sheets: ${F(g.sheet.w)}" × ${F(g.sheet.l)}" (not a roll)  ·  Material for this job: ${num(g.sheets)} ${s1(g.sheets, 'sheet', 'sheets')}`
         : `Roll: ${F(g.roll)}" (${F(g.usable)}" usable)  ·  Material for this job: ${F(g.inches, 1)}" = ${yd(g.inches)} yds${g.vendor && g.vendor.meters ? ` = ${BC.meters(g.inches).toFixed(2)} m` : ''}`, ML, yy, CW, { size: 10, font: 'B' }) + 8);
-      g.items.forEach((p) => place(itemBlock(p, g)));
-      g.corners.forEach((c) => { if (c.plan && c.plan.per > 0) place(cornerBlock(c, g)); });
+      const units = g.items.map((p) => ({ name: p.title, top: itemTop(p, g), pr: pullRows(p) }));
+      g.corners.forEach((c) => { if (c.plan && c.plan.per > 0) units.push({ name: 'Corners', top: cornerTop(c, g), pr: cornerPullRows(c) }); });
+      placeUnits(units);
     });
 
     /* ---- page numbers ---- */
@@ -3354,7 +3593,7 @@ var PDFOUT = (function () {
       <li>Pull length = pieces down × piece length + ${F(S.pullTrim)}", rounded up to the ${S.roundStep > 0 ? F(S.roundStep) + '"' : 'exact length'}. Allowed: ${F(S.minPull)}"–${F(S.maxPull)}", viscored pulls use the stocked Viscore sizes (${BC.viscoreSizes(S).map((n) => F(n)).join(', ')}).</li>
       <li>Pulls = pieces needed ÷ pieces per pull, rounded up. Every pull length and both cutting directions are tried (only the standard direction for pattern sensitive material). Least material wins; ties go to the standard direction, then fewer pulls.</li>
       <li>Books = quantity + overs. Centers are board height − ${F(S.centerInset)}" long and ${F(S.centerWidth)}" wide (woodshop: 2 × reveal + gap). When the cover falloff is at least center width + ${F(S.falloffMargin)}" and the center is the same material as the cover, centers come out of the falloff. Every cover pull is compared with and without the falloff, and the plan that uses the least material wins.</li>
-      <li>Lexide and DT are cut for each job. The first cuts run ${F(S.oversize, 3)}" oversize overall, added to the width and to the height (each job can switch between 1/8" and 1/4"), then a second stack is trimmed to the true size. Standard black corners come from stock; pulled corners are a 21" pull quartered into 13.25" × 21" sheets at ${F(S.cornerPerSheetViscore)} (viscored) or ${F(S.cornerPerSheetPlain)} (not viscored) per sheet.</li>
+      <li>Lexide and DT are cut for each job. The first cuts run ${F(S.oversize, 3)}" oversize overall, added to the width and to the height (each job can switch between 1/8" and 1/4"), then a second stack is trimmed to the true size. Standard black corners come from stock; pulled corners are a 21" pull quartered into 13.25" × 21" sheets at ${F(S.cornerPerSheetViscore)} (viscored) or ${F(S.cornerPerSheetPlain)} (not viscored) per sheet. Large corners use the same sheet at ${F(S.cornerPerSheetLarge)} per sheet (${F(S.cornerPerSheetLarge * S.cornerSheetsPerPull)} per pull). Small corners are pulled at ${F(S.cornerPullLenSmall)}" and cut to ${F(S.cornerSheetLenSmall)}" sheets at ${F(S.cornerPerSheetSmall)} per sheet (${F(S.cornerPerSheetSmall * S.cornerSheetsPerPull)} per pull). Large and small corners are never stock.</li>
       <li>Cover, interior, liner, tab, pocket and screwpost sizes follow the 2024 Bindery Calculator Mathematics doc. Every figure stays editable, and the "Other ways to pull this" list lets a figurer pick a different pull.</li></ol></div>`;
     const groups = BC.SETTING_GROUPS.map((g) => `<div class="set-grp"><h3>${g.title}</h3><div class="set-list">${g.items.map((it) => {
       const [key, label, unit, help] = it;
@@ -3455,7 +3694,7 @@ var PDFOUT = (function () {
       const sp = t.parentElement.querySelector('.parsed');
       if (sp) sp.textContent = /\//.test(t.value) && isFinite(p) ? '= ' + F(p, 4) : '';
     }
-    const structural = /^(ext\.(boardW|boardL|gap1|gap2|reveal|wrap|material)|spine\.inset)$/.test(t.dataset.path);
+    const structural = /^(ext\.(boardW|boardL|insertW|insertL|gap1|gap2|reveal|wrap|material|panels\.[A-Za-z]+\.(w|l|reveal))|spine\.inset)$/.test(t.dataset.path);
     // placeholders that echo other fields (auto sizes, cover material) refresh on blur instead of every key
     if (structural) t.dataset.dirtyStruct = '1';
     changed(false);
